@@ -540,3 +540,46 @@ Hard constraints for this phase:
 - No deployment, installation, restart, or build during Audit Only.
 
 The audit must propose a LAN-only deployment design using verified host/network facts and existing project configuration. Mark unknown network details as NOT VERIFIED and request the minimum missing information. A future public HTTPS/domain deployment is a separate phase and requires explicit owner approval.
+
+
+---
+
+# AUTHORIZED SSH DISCOVERY – EXISTING SYSTEM AT 192.168.5.248
+
+The owner has confirmed that `192.168.5.248` is their system and that SSH administration is authorized. Include it as a separate read-only audit target. Do not assume the target is the Ubuntu Activator host.
+
+## Connection and access
+- Verify reachability from the Ubuntu project machine.
+- Verify SSH service availability and host identity/fingerprint through the owner's normal trusted process.
+- Use only owner-provided SSH credentials or keys. Never request or print secrets in chat, Git, command output, or audit reports.
+- Record the authenticated account and privilege level without exposing credential material.
+- If SSH access fails, report the exact safe error and stop; do not attempt password guessing, brute force, exploit-based access, or credential extraction.
+
+## Read-only inventory
+Where authorized and available, collect:
+- OS and kernel version.
+- Device model/platform and architecture.
+- Product/app version and installed package inventory.
+- Running processes and service definitions.
+- Listening ports and local network bindings.
+- Storage and memory status.
+- Application directory/file layout and relevant non-secret configuration.
+- Documented APIs, supported configuration options, and integration points.
+
+Use read-only commands. Do not edit files, install packages, restart services, alter firewall/network settings, dump databases containing personal data, or extract secrets.
+
+## Activator replacement feasibility
+Determine whether the current client supports a documented/configurable Activator URL or an owner-controlled source-code change. Inspect only authorized source/configuration and redact all secrets.
+
+Report:
+- Existing activation flow at a high level.
+- Whether endpoint configuration is supported.
+- Whether the client and server protocol is documented and owner-controlled.
+- Whether license verification is client-side, server-side, or both, based only on authorized evidence.
+- Whether the project can integrate its own Activator without changing unrelated device features.
+- Compatibility risks, unknowns, and required approvals.
+
+Do not bypass or disable third-party license checks, authentication, code-signing, integrity checks, or other access controls. Do not reverse-engineer undocumented private protocols. If the existing implementation is closed or undocumented, mark integration as NOT VERIFIED and propose an original compatible-by-design implementation rather than claiming a simple server URL swap will work.
+
+## Audit-only boundary
+No source modifications, patching, rebuilding, re-signing, package installation, service restart, or device changes during this audit. Deliver evidence, redacted inventory, compatibility matrix, and a proposed minimal-change plan. Wait for explicit approval before implementation.
