@@ -507,3 +507,36 @@ Return separate readiness results for:
 Use PASS / FAIL / NOT VERIFIED with evidence. If no valid build/signing environment or documented device API is available, mark that part BLOCKED. Do not fabricate a build pipeline, activation protocol, or device-control capability.
 
 **Default next step:** report findings and wait for approval. Do not start coding or change the earlier audit-only safety rules.
+
+
+---
+
+# DEPLOYMENT AUDIT ADDENDUM – LAN-FIRST ACTIVATOR
+
+The first deployment target is the existing Ubuntu project server on a private LAN.
+
+Audit only; do not change network or server configuration.
+
+Verify and report:
+- Actual Ubuntu host and network interface information available to the project.
+- Existing LAN address/hostname and whether it is static, reserved, or dynamic (do not assume).
+- Existing project service ports, listeners, reverse proxies, and firewall rules, without modifying them.
+- Which existing service/port can host the Activator API without conflict; do not invent a port.
+- Whether iPhones and the Ubuntu server can reach one another on the same authorized LAN.
+- DNS/mDNS or direct private-IP options for resolving the Activator from iOS.
+- A suitable private-LAN TLS/certificate trust approach, if TLS is required by the chosen iOS networking design.
+- How the TIPA client will receive a configurable Activator base URL.
+- Whether online activation can operate entirely over the LAN without public internet access.
+- Whether offline signed-license activation can operate with no live connection to the Activator.
+- Backup, secret storage, signing-key protection, and recovery for the Activator.
+
+Hard constraints for this phase:
+- No public internet exposure.
+- No public domain or DNS setup.
+- No Cloudflare Tunnel or equivalent tunnel.
+- No router port forwarding.
+- No new firewall openings.
+- No changes to network interfaces, routes, DNS, or existing services.
+- No deployment, installation, restart, or build during Audit Only.
+
+The audit must propose a LAN-only deployment design using verified host/network facts and existing project configuration. Mark unknown network details as NOT VERIFIED and request the minimum missing information. A future public HTTPS/domain deployment is a separate phase and requires explicit owner approval.
