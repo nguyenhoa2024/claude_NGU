@@ -1,0 +1,52 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+  html.dark body {
+    @apply bg-[#0B1220] text-slate-100;
+  }
+  * {
+    @apply border-slate-200;
+  }
+  html.dark * {
+    @apply border-slate-700/60;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-primary;
+  }
+}
+
+@layer components {
+  .surface {
+    @apply bg-white dark:bg-[#111827];
+  }
+  .surface-2 {
+    @apply bg-slate-50 dark:bg-[#0F172A];
+  }
+  .hairline {
+    @apply border-slate-200 dark:border-slate-700/60;
+  }
+  .muted {
+    @apply text-slate-500 dark:text-slate-400;
+  }
+}
+
+/* Thin scrollbars */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { @apply bg-slate-300 dark:bg-slate-600 rounded-full; }
+::-webkit-scrollbar-track { background: transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

@@ -1,0 +1,13 @@
+node_modules/
+dist/
+build/
+.pgdata/
+*.log
+.env
+.DS_Store
+backend/dist/
+frontend/dist/
+coverage/
+backups/
+logs/
+certs/

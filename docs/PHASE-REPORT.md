@@ -1,0 +1,142 @@
+# PHASE REPORT — iPhone Manager
+
+## PHASE 1 — AUDIT (2026-12-11) · READY WITH BLOCKERS
+Environment: Ubuntu 22.04.5, 32 vCPU, 62 GiB RAM, 2.7 TB free. Port 8000 free.
+Node v20.20.2 at `~/.local/node/bin`. Shared host (mail/web/DB stack present) → project isolated.
+Blocker: XXTouch/XXTLanControl protocol unverified (no device/docs). → Device/Live-Screen
+built as honest stubs; Web + Account features proceed.
+
+## PHASE 2–3 + partial 4–5 — FOUNDATION / ACCOUNTS / DEVICE+LIVE SCAFFOLD (2026-12-11)
+
+### Environment & versions
+- Node 20.20.2, PostgreSQL 14.25 (dedicated cluster `.pgdata`, 127.0.0.1:54330), PM2.
+- Served at `http://<LAN_IP>:8000` (same-origin API `/api`, Socket.IO same origin).
+
+### Files created
+- `backend/` — Express+TS modular monolith: config, db(pool+migrate), middleware(auth,error),
+  modules(auth, accounts, users, devices, livescreen, dashboard, audit, settings), realtime(socket), utils(crypto,logger,http).
+- `backend/migrations/0001_init.sql` — full schema.
+- `frontend/` — Vite+React+TS+Tailwind SPA: contexts(auth,theme,i18n), ui components, 12 pages.
+- `scripts/` — db.sh, backup.sh, restore.sh. `ecosystem.config.cjs`. `.env`(600)/`.env.example`. README.
+
+### DB / config / ports
+- New DB `iphone_manager` + role `iphone_admin`, localhost-only, trust local. Port 54330.
+- Web/API/WS on 8000. No existing service touched; no firewall/port changes.
+
+### Features implemented (status)
+| Area | Status |
+|---|---|
+| Auth: login, logout, me, change-password, rate-limit, auto-lockout | implemented, tested |
+| Sessions: server-side, revocable, expiry cleanup | implemented, tested |
+| RBAC: super_admin/admin/customer matrix, backend-enforced | implemented, tested |
+| Accounts: CRUD, search/filter/pagination, status | implemented, tested |
+| Account secrets: AES-256-GCM at rest, masked list, reveal/copy (audited) | implemented, tested |
+| Bulk import: preview (valid/invalid/dup/existing) + commit (skip/update), per-line result | implemented, tested |
+| Export: masked + full (privileged, audited) | implemented |
+| Trash: soft-delete, restore, permanent delete (super admin) | implemented, tested |
+| Users: list/create/update, lock/disable, reset-sessions, anti-escalation, last-super-admin guard | implemented, tested |
+| Devices: register/update/delete, groups, assignment (revoke ends lease) | implemented |
+| Live Screen: grid/single UI, exclusive lease API, takeover | implemented (no stream) |
+| Dashboard: admin + customer stats, device status chart | implemented, tested |
+| Audit/activity logs: categorized, secret-redacted, paginated | implemented, tested |
+| Settings: general + system status (DB + adapter) | implemented |
+| i18n VI/EN, Light/Dark, responsive, Green Professional | implemented |
+| XXTouch device discovery/stream/touch | NOT IMPLEMENTED (unverified protocol) |
+
+### Tests run (actual results)
+- Backend unit: crypto round-trip/tamper (9 assertions), bulk parser → **9 pass / 0 fail**.
+- Backend typecheck: pass. Frontend `tsc -b && vite build`: pass.
+- API smoke (prod on :8000): health, login, me, dashboard, account create/list/import, encryption-at-rest verified (DB stores `v1:` ciphertext), reveal.
+- Security acceptance (live API): IDOR cross-tenant read → **404**; customer account list → **0**;
+  customer → admin Users API → **403**; cross-tenant delete → **404**; owner isolation confirmed.
+- Backup → restore into test DB → **users restored OK**.
+
+### RAM/CPU
+- Backend process idle ≈ 70 MB RSS under PM2 (`max_memory_restart: 400M`). Host load negligible.
+  No soak/load test for streaming (no device). Baseline only.
+
+### Bugs found & handled
+- `npm`/`pm2` failed via `env node` (Node off PATH) → documented `export PATH` + PM2 env PATH.
+- Postgres on 55432 (allow_phobo) required a password we don't own → created an isolated cluster instead.
+
+### Blocked / not tested
+- XXTouch discovery, live stream, touch/keyboard/screenshot: **blocked** on protocol verification.
+- Memory soak under real streaming: **not testable** without a device.
+- HTTPS cookie `secure` flag: off (LAN HTTP); flip when TLS is added.
+
+### Backup / rollback reference
+- `scripts/backup.sh` (retains 30), `scripts/restore.sh` (safe into test DB). Verified round-trip.
+
+### To confirm before next phase
+1. XXTouch/XXTLanControl version + access to a test device/docs → to implement a real adapter.
+2. Expected device count / concurrent streams → to set stream & resource limits.
+3. Whether to add HTTPS for the LAN (enables `secure` cookies, stricter CSP).
+
+## PHASE 4–5 — XXTOUCH VERIFIED + LIVE SCREEN (2026-12-11, same day)
+
+A real device was made available (192.168.6.35) and the protocol was verified live.
+
+### Verified facts (evidence: live HTTP calls)
+- Device: iPhone 6s (iPhone8,1 / A1633), iOS 15.8.5, 750×1334, TrollStore install.
+- API: TouchSprite/XXTouch-Elite style, GCDWebServer, TCP **46952**.
+  - `GET /deviceinfo` → JSON (model, iOS, resolution, battery, is_locked, is_running, …).
+  - `GET /snapshot` → PNG screenshot (750×1334). **Live screen works via snapshot polling.**
+- Open ports observed: 46952 (API), 62078 (iOS lockdownd). 22/80/443/8100 closed.
+
+### Capability matrix (verified)
+| Capability | Support | Evidence |
+|---|---|---|
+| Device status | ✅ PASS | GET /deviceinfo returns live JSON |
+| Screenshot / live stream | ✅ PASS | GET /snapshot returns PNG; UI polls 1s (single) / 4s (grid) |
+| Device discovery (mDNS) | ❌ not implemented | manual registration (ip + port) |
+| Touch / swipe | ✅ PASS | `touch.tap(x,y)` + `touch.on():move():off()` via Lua; verified tap & swipe change the screen |
+| Buttons (Home/Lock/Vol) | ✅ PASS | `key.press("HOMEBUTTON"/"LOCK"/"VOLUME_UP"/…)` verified |
+| Text input | ✅ implemented | `app.input_text(...)` (byte-safe Lua encoding) |
+| Authentication | ⚠ none observed on API | LAN-only; device API is unauthenticated. Mitigate by network isolation |
+
+### Implemented
+- `xxtouch.client.ts` (read-only HTTP client), `TouchSpriteAdapter` (status + snapshot, stream=true).
+- `POST /api/devices/:id/connect` → pulls live info, updates row (status/model/iOS/res/battery/last_seen).
+- `GET /api/devices/:id/snapshot` → access-checked PNG proxy.
+- Frontend Live Screen: real snapshot polling with object-URL cleanup (no leak); grid + single; play/pause.
+  Device list: Connect/refresh button; register form takes API port (default 46952).
+- End-to-end verified through port 8000: register → connect (online, 100% battery) → snapshot (PNG).
+
+### Control implementation (authorized by user, verified on device)
+- Mechanism: XXTouch runs one Lua script at a time via `PUT /write_file` →
+  `POST /select_script_file` → `POST /launch_script_file`. Launch returns code 3
+  ("A script is running already") if busy, so the client waits for `is_running=false`
+  (polls /deviceinfo) before each launch and retries. Verified reliable for rapid
+  consecutive tap/swipe/home actions.
+- Backend: `runLua` + `control.{tap,swipe,key,text}`; routes `POST /api/live-screen/:id/{tap,swipe,key,text}`
+  — all require an active control **lease** held by the caller (one controller per device).
+- Frontend Single View: click image = tap, drag = swipe (coords mapped object-contain aware);
+  Home/Lock/Vol± buttons; "Take control"/"Release" lease; ~0.9s snapshot refresh.
+- Allowed keys restricted server-side; text content never logged (only length).
+
+### Still open
+- mDNS discovery (`_touchelf._tcp` / bonjour) to auto-find devices (currently manual register).
+- The device API has **no auth** — keep strictly LAN-isolated; never port-forward 46952.
+- Soak/load test with multiple concurrent streams; adaptive snapshot rate/limits.
+- Text input relies on the on-screen focus/keyboard context on the device.
+
+## PHASE 6 — HARDENING & OPS (2026-12-11)
+
+- **Auto-discovery**: `POST /api/devices/discover` scans a LAN /24 (default = server subnet,
+  or a given prefix) on port 46952 `/deviceinfo`, concurrency 48. Live test on 192.168.6.x:
+  **found 55 real XXTouch iPhones in ~5.4s**, correctly flags already-registered ones.
+  Frontend: "Scan LAN" modal with per-device Register.
+- **Optional LAN HTTPS**: set `TLS_CERT_FILE`/`TLS_KEY_FILE` → server runs HTTPS and the
+  session cookie becomes `Secure` automatically. `scripts/gen-cert.sh` makes a self-signed pair.
+- **CI**: `.github/workflows/ci.yml` runs backend typecheck+unit tests and frontend typecheck+build.
+- **Soak test**: 630 snapshot requests + 30 connects through the app; backend RSS plateaued at
+  ~112 MB (66→96→99→112→112.8), i.e. **no linear leak**; process stayed online.
+- **Bug fixed (found via testing)**: wrong-password login returned HTTP 500 instead of 401 —
+  the lockout UPDATE used an untyped NULL `$2` (`could not determine data type`). Fixed with
+  explicit `$2::timestamptz` casts. Re-verified: wrong pw → 401, correct pw → 200.
+- **Admin password** reset to a strong random value (handed to the user to change in Profile).
+- Dropped 2FA per user request.
+
+Remaining optional: mDNS (vs current subnet scan), multi-stream load test, `pm2 startup` (needs sudo).
+
+**Priority:** Security > Data Integrity > Stability > Performance > UI.

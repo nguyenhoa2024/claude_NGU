@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install (backend)
+        working-directory: backend
+        run: npm ci || npm install
+      - name: Typecheck (backend)
+        working-directory: backend
+        run: npm run typecheck
+      - name: Unit tests (backend)
+        working-directory: backend
+        env:
+          ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
+          JWT_SECRET: "ci_dummy_secret_please_change_0123456789abcdef"
+          PGDATABASE: iphone_manager
+          PGUSER: iphone_admin
+        run: npx tsx --test src/utils/crypto.test.ts src/modules/accounts/accounts.parse.test.ts
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install (frontend)
+        working-directory: frontend
+        run: npm ci || npm install
+      - name: Typecheck (frontend)
+        working-directory: frontend
+        run: npm run typecheck
+      - name: Build (frontend)
+        working-directory: frontend
+        run: npm run build
