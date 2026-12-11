@@ -337,3 +337,68 @@ Use when the general architecture can be planned, but one or more non-critical d
 Use when critical prerequisites are unknown or unsafe, especially when the XXTouch protocol, authentication, or device-control capabilities are unverified.
 
 **Default next action after this audit:** present findings and wait for user approval. Do not automatically start Phase 2 or begin coding.
+
+
+---
+
+# ADDENDUM – TIPA / TROLLSTORE / JAILBREAK INSTALLATION AUDIT
+
+This audit is read-only. Do not install, uninstall, update, or send test installation commands to devices.
+
+## 1. Package format
+- Verify what supplied TIPA files actually contain and how their metadata can be inspected safely.
+- Identify reliable sources/documentation for TIPA structure and metadata.
+- Record whether package bundle ID, version, minimum OS, architecture, and required capabilities can be extracted reliably.
+- Do not trust filename extensions alone.
+- Do not execute or install a package during Audit Only.
+
+## 2. Environment matrix
+For each available test device, record only verified facts:
+- Device model and iOS/iPadOS version.
+- Jailbreak state/type, if supplied or safely observable.
+- TrollStore presence and exact version, if safely verifiable.
+- Device-side helper/installer and exact version, if present.
+- Supported installation mechanism and evidence.
+- Whether the device is TrollStore-only, jailbreak-only, or jailbreak plus TrollStore.
+
+Important distinction:
+- A jailbreak environment does not automatically imply native TIPA installation support.
+- TIPA installation on a jailbroken device is allowed only if a verified compatible installer path is available, such as a supported TrollStore installation on that device.
+- Do not treat DEB package installation as TIPA installation.
+- Do not convert TIPA to DEB or another package format.
+
+## 3. Installation interface verification
+For each proposed adapter, obtain authoritative documentation or inspect supplied source code to verify:
+- Exact API/command/interface and version.
+- Authentication and authorization.
+- Transport and actual configured endpoint.
+- Request/response format.
+- Supported OS/device combinations.
+- Timeout, retry, cancellation, and concurrency semantics.
+- Reliable post-install verification.
+- Failure and disconnect behavior.
+
+Do not scan arbitrary ports, guess endpoints, bypass authentication, or run installation requests. If documentation is unavailable, mark **BLOCKED — NOT VERIFIED**.
+
+## 4. Test prerequisites
+Confirm whether the user can provide:
+- At least one supported TrollStore test device.
+- At least one jailbreak test device.
+- A known-good, non-sensitive TIPA test package.
+- Official documentation or source for the supported installer interface.
+
+Do not request production credentials or real user package secrets in the audit report.
+
+## 5. Audit result
+Provide a matrix with separate rows for:
+- TrollStore TIPA install.
+- Jailbreak-only TIPA install.
+- Jailbreak + TrollStore TIPA install.
+- TIPA package metadata inspection.
+- Bulk installation.
+- Per-device success verification.
+- Safe retry and cancellation.
+
+Each result must be PASS / FAIL / NOT VERIFIED, with evidence and limitations.
+
+**Release gate:** If a device environment has no verified TIPA installation interface, mark that environment BLOCKED. Package library and metadata management may be planned separately, but installation must remain disabled. Never create a fake adapter or report simulated installation as success.
