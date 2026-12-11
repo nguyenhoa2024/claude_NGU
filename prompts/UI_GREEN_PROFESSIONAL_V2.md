@@ -737,3 +737,18 @@ If the audit dashboard includes progress/status for the authorized SSH discovery
 - Ready for an approved integration plan.
 
 Do not show credentials, private keys, tokens, raw license material, or unredacted sensitive configuration. Do not add UI controls that execute arbitrary shell commands or modify the target system. Any future maintenance action must be separately authorized, narrowly scoped, permission-checked, and audited.
+
+
+---
+
+# PRE-BUILD UI CONSISTENCY GATE
+
+Before implementing or building any UI:
+- Read the architecture, UI, and audit prompts in full and verify the latest Git revision.
+- Map every visible menu, page, field, action, status, and permission to a documented backend/device capability and role.
+- Confirm Admin and Customer navigation boundaries, Customer data isolation, and assigned-device authorization.
+- Confirm Activator online/offline states and LAN connectivity/error states are consistent with the architecture.
+- Identify missing screens, duplicate pages, conflicting labels, inaccessible states, and responsive layout issues.
+- Produce a page/menu/role/action matrix and list all unresolved design decisions.
+- Do not implement or build the UI until the owner approves the Pre-Build Readiness Report.
+- Never use mock production data or inert controls to make a screen appear complete.
