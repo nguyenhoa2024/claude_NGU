@@ -17,6 +17,7 @@ export const err = {
   forbidden: (msg = 'Forbidden', code = 'forbidden') => new ApiError(403, code, msg),
   notFound: (msg = 'Not found', code = 'not_found') => new ApiError(404, code, msg),
   conflict: (msg = 'Conflict', code = 'conflict') => new ApiError(409, code, msg),
+  unprocessable: (msg = 'Unprocessable', code = 'unprocessable') => new ApiError(422, code, msg),
   tooMany: (msg = 'Too many requests', code = 'rate_limited') => new ApiError(429, code, msg),
 };
 

@@ -13,6 +13,7 @@ import UsersPage from './pages/Users';
 import Roles from './pages/Roles';
 import Logs from './pages/Logs';
 import SettingsPage from './pages/Settings';
+import Packages from './pages/Packages';
 import Profile from './pages/Profile';
 
 function Protected({ children, perm }: { children: JSX.Element; perm?: string }) {
@@ -40,6 +41,7 @@ export default function App() {
       <Route path="/roles" element={<Protected perm="roles.view"><Roles /></Protected>} />
       <Route path="/logs" element={<Protected perm="logs.view_activity"><Logs /></Protected>} />
       <Route path="/settings" element={<Protected perm="settings.view"><SettingsPage /></Protected>} />
+      <Route path="/packages" element={<Protected perm="packages.view"><Packages /></Protected>} />
       <Route path="/profile" element={<Protected><Profile /></Protected>} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>

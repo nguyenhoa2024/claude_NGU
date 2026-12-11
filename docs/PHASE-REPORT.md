@@ -182,3 +182,53 @@ hasPassmail, passmail reveal decrypts, `Pending`→inactive mapping, full export
 cleaned up afterward (0 rows left). RBAC/tenant isolation unchanged (reused existing guards).
 
 **Rollback**: revert the files above and run the migration's documented `DROP COLUMN` statements.
+
+---
+
+## Patch — TIPA Package Manager (Package Library) (2026-12-11)
+
+Implements the Admin-only **Quản lý TIPA / Package Manager** library from
+`prompts/UI_GREEN_PROFESSIONAL_V2.md` + the TIPA audit in `prompts/PRE_BUILD_AUDIT_CHECKLIST.md`.
+Built only the parts that are real and verifiable; honored the spec's no-fake-controls rule.
+
+### TIPA installation audit result (per PRE_BUILD checklist §5)
+
+| Capability | Status |
+| --- | --- |
+| TIPA package metadata inspection | **VERIFIED / BUILT** — real zip + Info.plist parse (Python `zipfile`+`plistlib`), SHA-256 checksum |
+| TrollStore TIPA install | **BLOCKED — NOT VERIFIED** (no TrollStore confirmed on available devices) |
+| Jailbreak-only TIPA install | **BLOCKED — NOT VERIFIED** |
+| Jailbreak + TrollStore install | **BLOCKED — NOT VERIFIED** |
+| Bulk installation / install jobs | **BLOCKED — NOT VERIFIED** (depends on an installer path above) |
+| Per-device success verification | **BLOCKED — NOT VERIFIED** |
+
+Available devices run XXTouch (UI automation), which is **not** a TIPA installer. The spec forbids
+inert/fake install controls, so the Bulk Install Wizard / Installation Jobs / device-install UI are
+**intentionally not shipped**; the Package page shows an honest "install not available" notice. These
+unblock only once the user supplies a verified TrollStore (or equivalent) installer path + docs.
+
+### Built (real data, Admin-only)
+
+- **DB**: migration `0004_packages.sql` — `packages` table (name, bundle_id, version, build, min_os,
+  platforms, size_bytes, sha256 UNIQUE, original_filename, storage_path, metadata jsonb, uploaded_by,
+  archived). Files stored on disk content-addressed by sha256 under `backend/packages_store/` (gitignored).
+- **Inspector** `backend/src/modules/packages/tipa.inspect.ts` — spawns `python3 -I` (only the file PATH
+  is untrusted; parsers don't execute package contents) to read Payload/*.app/Info.plist; Node computes
+  SHA-256.
+- **Routes** `backend/src/modules/packages/packages.routes.ts` — list/detail/upload(raw octet-stream, no
+  multipart dep)/archive/delete/download. Upload validates: real zip, Info.plist present, bundle id,
+  optional expected-checksum match, dedup by sha256. New RBAC perms `packages.view/upload/delete`
+  (admin + super_admin only; customers 403). Every mutation audited.
+- **Frontend**: `pages/Packages.tsx` (Admin nav "Quản lý TIPA"), real upload with XHR progress, table
+  (name, bundle id, version, min iOS, size, checksum, date), detail modal, archive, delete-with-confirm,
+  download, and the install-not-available notice. `lib/api.ts` gained a progress-capable `upload()`.
+
+### Tests
+
+- Backend unit `16/16`. Live integration `15/15` against the running server: valid .tipa upload →
+  201 with correct extracted bundleId/version/minOs; duplicate sha → 409; non-zip → 422 `not_a_zip`;
+  zip without Info.plist → 422 `no_info_plist`; checksum mismatch → 422; list/detail; content-addressed
+  file on disk; delete removes row + file; customer blocked (403) on list and upload. Test artifacts and
+  rows cleaned up afterward (0 packages, empty store).
+
+**Rollback**: revert the files above, `DROP TABLE packages;`, remove `backend/packages_store/`.

@@ -17,6 +17,7 @@ import liveScreenRoutes from './modules/devices/livescreen.routes';
 import dashboardRoutes from './modules/dashboard/dashboard.routes';
 import auditRoutes from './modules/audit/audit.routes';
 import settingsRoutes from './modules/settings/settings.routes';
+import packageRoutes from './modules/packages/packages.routes';
 
 export function createApp() {
   const app = express();
@@ -67,6 +68,7 @@ export function createApp() {
   app.use('/api/dashboard', dashboardRoutes);
   app.use('/api/audit', auditRoutes);
   app.use('/api/settings', settingsRoutes);
+  app.use('/api/packages', packageRoutes);
 
   app.use('/api', notFound);
 

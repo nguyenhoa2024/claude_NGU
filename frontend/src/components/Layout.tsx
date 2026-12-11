@@ -3,7 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import {
   LayoutDashboard, Smartphone, MonitorSmartphone, KeyRound, Users, ShieldCheck,
-  Trash2, ScrollText, Settings, User, LogOut, Menu, X, Sun, Moon, Languages, Boxes,
+  Trash2, ScrollText, Settings, User, LogOut, Menu, X, Sun, Moon, Languages, Boxes, Package,
 } from 'lucide-react';
 import { Logo } from './common';
 import { useAuth } from '../auth/AuthContext';
@@ -30,6 +30,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
     { to: '/trash', label: t('nav.trash'), icon: <Trash2 className="h-5 w-5" />, perm: 'accounts.restore' },
     { to: '/users', label: t('nav.users'), icon: <Users className="h-5 w-5" />, perm: 'users.view' },
     { to: '/roles', label: t('nav.roles'), icon: <ShieldCheck className="h-5 w-5" />, perm: 'roles.view' },
+    { to: '/packages', label: t('nav.packages'), icon: <Package className="h-5 w-5" />, perm: 'packages.view' },
     { to: '/logs', label: t('nav.logs'), icon: <ScrollText className="h-5 w-5" />, perm: 'logs.view_activity' },
     { to: '/settings', label: t('nav.settings'), icon: <Settings className="h-5 w-5" />, perm: 'settings.view' },
   ];

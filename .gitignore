@@ -11,3 +11,6 @@ coverage/
 backups/
 logs/
 certs/
+packages_store/
+backend/packages_store/
+*.tsbuildinfo

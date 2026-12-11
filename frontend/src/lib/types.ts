@@ -26,6 +26,25 @@ export interface Account {
   deletedAt: string | null;
 }
 
+export interface Package {
+  id: string;
+  name: string;
+  bundleId: string;
+  version: string;
+  build: string;
+  minOs: string;
+  platforms: string[];
+  sizeBytes: number;
+  sha256: string;
+  checksumOk: boolean;
+  originalFilename: string;
+  metadata: Record<string, unknown>;
+  uploadedBy: string | null;
+  uploaderName?: string;
+  archived: boolean;
+  createdAt: string;
+}
+
 export interface Device {
   id: string;
   deviceUid: string;

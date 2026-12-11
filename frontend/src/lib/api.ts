@@ -48,4 +48,22 @@ export const api = {
   del: (path: string) => fetch(base + path, { method: 'DELETE', credentials: 'include' }).then(handle),
   /** For file downloads (returns the raw URL for anchor download). */
   downloadUrl: (path: string) => base + path,
+  /** Raw file upload (octet-stream) with real progress via XHR. */
+  upload: (path: string, file: File, onProgress?: (pct: number) => void) =>
+    new Promise<any>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const q = `${base + path}${path.includes('?') ? '&' : '?'}filename=${encodeURIComponent(file.name)}`;
+      xhr.open('POST', q);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100)); };
+      xhr.onload = () => {
+        let body: any = {};
+        try { body = JSON.parse(xhr.responseText); } catch { /* non-json */ }
+        if (xhr.status >= 200 && xhr.status < 300) resolve(body);
+        else reject(new ApiError(xhr.status, body.error ?? { code: 'error', message: xhr.statusText || 'Upload failed' }));
+      };
+      xhr.onerror = () => reject(new ApiError(0, { code: 'network', message: 'Network error' }));
+      xhr.send(file);
+    }),
 };
