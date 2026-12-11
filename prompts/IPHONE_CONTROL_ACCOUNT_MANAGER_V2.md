@@ -976,3 +976,44 @@ Before deciding whether the existing TIPA/device stack can be retained while rep
 - Keep the existing system unchanged during audit. Any migration or modification requires a separate approved implementation plan and backup/rollback plan.
 
 The target Activator for the new product remains the Ubuntu project server on the private LAN. The SSH audit target and the Ubuntu Activator host are distinct roles unless verified otherwise.
+
+
+---
+
+# MANDATORY PRE-BUILD QUALITY GATE – READ, AUDIT, VERIFY, APPROVE
+
+No build, package, install, migration, or implementation may begin until this gate is completed and explicitly approved by the owner.
+
+## Required sequence
+1. Pull the latest `main` branch and verify the working tree and commit.
+2. Read all three authoritative project prompts completely:
+   - `prompts/IPHONE_CONTROL_ACCOUNT_MANAGER_V2.md`
+   - `prompts/UI_GREEN_PROFESSIONAL_V2.md`
+   - `prompts/PRE_BUILD_AUDIT_CHECKLIST.md`
+3. Inspect the actual repository, existing source, configuration, dependencies, tests, scripts, and deployment environment. Do not assume that a prompt description matches the current implementation.
+4. Run a requirements traceability review: map every requirement to its source prompt, planned module, evidence, and test/acceptance criterion.
+5. Detect conflicts, duplicates, stale instructions, missing decisions, undocumented assumptions, security risks, and scope creep across the three prompts and actual code.
+6. Complete the read-only audit of the authorized SSH target `192.168.5.248`, if reachable and access is provided, and separately audit the Ubuntu LAN Activator host. Keep the two roles distinct unless verified otherwise.
+7. Verify the TIPA build/signing/packaging toolchain, supported device environments, device feature capability matrix, online/offline activation design, LAN network assumptions, and backup/rollback plan.
+8. Produce a Pre-Build Readiness Report with PASS / FAIL / NOT VERIFIED for every gate, evidence, blockers, risks, and exact recommended next steps.
+9. Do not silently resolve material ambiguities. Ask the owner only for decisions that cannot be verified from repository, environment, or documented sources.
+10. Stop and wait for explicit written owner approval of the readiness report before any build or code modification.
+
+## Mandatory gates
+- Prompt completeness and cross-document consistency.
+- Existing source/repository integrity and no accidental destructive changes.
+- TIPA toolchain, signing, packaging, installation, and target compatibility.
+- Device features backed by verified APIs/components on declared environments.
+- Owner-managed LAN Activator architecture and endpoint configuration.
+- Online activation security and server-side license enforcement.
+- Offline asymmetric signature verification, key custody, expiry, and offline revocation limitations.
+- SSH audit authorization, read-only boundary, and integration feasibility.
+- Admin/Customer RBAC, tenant isolation, and account/device ownership.
+- UI-to-backend-to-device capability traceability; no fake controls or data.
+- Secrets handling, privacy, logging redaction, backup, recovery, and rollback.
+- Tests, acceptance criteria, operational monitoring, and failure handling.
+
+A gate marked FAIL or NOT VERIFIED is not a pass. Any critical gate that is FAIL or NOT VERIFIED blocks build. Do not claim the project is “ready” merely because the prompt files exist or the code compiles.
+
+## Approval boundary
+The only allowed work before approval is reading, inventory, static analysis, safe read-only diagnostics, test-plan design, and reporting. Do not edit source files, install packages, run migrations, change services/network/firewall, build or sign a TIPA, or alter the SSH target during this phase.
