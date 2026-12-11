@@ -568,3 +568,177 @@ Trước khi bắt đầu PHASE 2, phải có báo cáo audit và chốt:
 - Phương thức truy cập LAN và subnet được phép.
 
 Không tự suy đoán các giá trị này. Nếu chưa biết, ghi là OPEN QUESTION và hỏi chủ dự án đúng thời điểm cần quyết định.
+
+
+---
+
+# ADDENDUM – TIPA PACKAGE MANAGEMENT & BULK INSTALLATION
+
+This addendum extends the existing project scope. It does not replace or weaken any prior requirement. Preserve all existing Account, Device, Live Screen, RBAC, security, performance, UI, LAN-only, audit-first, and rollback requirements.
+
+## A. Objective
+
+Add a real package-management module that can manage TIPA files and perform controlled bulk installation to selected iPhone devices across these environments:
+
+1. **TrollStore environment** – install TIPA only through a verified, supported TrollStore installation mechanism for the exact TrollStore/iOS combination.
+2. **Jailbreak environment** – detect the actual device environment. A jailbroken device may also have TrollStore; install TIPA only when a verified TrollStore-compatible installation path is present. Do not assume jailbreak alone can install TIPA.
+3. Keep installation mechanisms separate and explicit. Do not rename, repackage, or convert TIPA into DEB, IPA, or another format as a shortcut. Do not claim DEB installation is TIPA installation.
+
+If the user later requests DEB package management, treat it as a separate package type, workflow, permission set, and compatibility matrix. Do not silently expand this TIPA feature into a general tweak/package manager.
+
+## B. Package Library
+
+Admin can:
+- Upload TIPA files.
+- View package name, version, bundle identifier, file size, upload time, checksum, and supported compatibility metadata when reliably extracted.
+- Organize packages by app/product and version.
+- Search, filter, sort, and archive packages.
+- View package details and installation history.
+- Delete/archive a package only after checking whether active jobs or retention policies reference it.
+
+Security and integrity:
+- Validate file extension and actual file structure; extension alone is not proof of file type.
+- Enforce configurable upload size limits.
+- Store files outside publicly served static directories.
+- Generate and verify SHA-256 checksums.
+- Reject corrupted, truncated, unsupported, or suspicious files.
+- Do not execute package contents on the server.
+- Treat package metadata as untrusted input; safely parse and escape it.
+- Never expose server filesystem paths or internal storage credentials to customers.
+- Do not overwrite an existing package/version silently.
+
+## C. Device Compatibility Detection
+
+Before installation, collect only information supported by the verified device integration:
+- Device identifier and connection state.
+- iOS/iPadOS version and device model, when available.
+- Architecture, if exposed reliably.
+- Jailbreak state/type and relevant package manager details, only if explicitly supported by a trusted device-side integration.
+- TrollStore presence and version, only if verifiable.
+- Available installation method and its version/capability.
+- App/package compatibility metadata, where it can be reliably inspected.
+
+Create an explicit compatibility result per device:
+- COMPATIBLE
+- INCOMPATIBLE
+- NEEDS_REVIEW
+- OFFLINE
+- NOT_VERIFIED
+
+Do not infer compatibility from device model alone. Do not guess iOS support ranges, architecture, TrollStore version requirements, entitlements, signing behavior, or installation endpoints. If metadata or device capabilities are unavailable, use NEEDS_REVIEW or NOT_VERIFIED and block unattended installation for that device.
+
+## D. Separate Installation Adapters
+
+Use a provider/adapter interface so the application can support different verified installation mechanisms without mixing protocols:
+
+- TrollStore TIPA adapter.
+- Jailbreak-device adapter that may invoke the TrollStore TIPA adapter only when TrollStore is confirmed available and the exact method is verified.
+- Future package formats must use separate adapters and must not be added implicitly.
+
+For every adapter, document:
+- Supported device and OS versions.
+- Required device-side component and version.
+- Authentication and authorization.
+- Transport and actual configured endpoint.
+- Request/response schema.
+- Error mapping.
+- Timeout and retry behavior.
+- Install result verification.
+- Uninstall/rollback capability, if genuinely supported.
+
+Never invent an API, port, command, URL scheme, helper, or protocol. Do not probe arbitrary device ports, bypass authentication, exploit vulnerabilities, or disable platform security controls. If no supported integration exists, mark the feature BLOCKED and ask for documentation or a test device.
+
+## E. Bulk Installation Workflow
+
+Admin workflow:
+1. Select one verified TIPA package/version.
+2. Select target devices or a saved device group.
+3. Run compatibility preflight for every target.
+4. Show a review screen with compatible, incompatible, offline, and unverified devices.
+5. Require explicit confirmation before starting the job.
+6. Create a durable installation job and per-device job records.
+7. Execute with configurable concurrency and rate limits based on measured capacity.
+8. Show live progress and final per-device result.
+9. Allow safe retry of failed devices only after classifying the error.
+10. Export or view a job report.
+
+Do not start installation on devices marked INCOMPATIBLE, NEEDS_REVIEW, OFFLINE, or NOT_VERIFIED. Allow an explicitly authorized operator to remove those devices from the target set; never silently skip them without reporting.
+
+Per-device states:
+- QUEUED
+- PREFLIGHT
+- INSTALLING
+- VERIFYING
+- SUCCESS
+- FAILED
+- SKIPPED
+- CANCELLED
+- UNKNOWN
+
+The UI must distinguish “request sent” from “installation confirmed”. SUCCESS requires a verified device-side result or reliable post-install check. If the connection drops during installation and the result cannot be determined, mark UNKNOWN, not SUCCESS or FAILED.
+
+## F. Job Safety and Reliability
+
+- Use a persistent job queue suitable for the actual architecture; do not add Redis or a worker service unless audit and workload justify it.
+- Apply bounded concurrency, per-device locks, timeouts, and controlled retry with backoff.
+- Prevent duplicate concurrent installation jobs for the same device/package unless the verified installer explicitly supports them.
+- Support cancellation where the underlying installer genuinely supports cancellation; otherwise explain that cancellation cannot safely interrupt an in-progress device operation.
+- Handle server restart and device disconnect without losing job history.
+- Do not automatically retry non-idempotent installation actions unless the adapter documents safe retry semantics.
+- Record package checksum, package version, target device, initiating user, timestamps, adapter version, and result.
+- Redact credentials and tokens from logs.
+- Never delete user apps or data as an installation cleanup strategy.
+- Do not promise rollback/uninstall unless verified support exists.
+
+## G. Permissions
+
+- Super Admin/Admin: manage package library and initiate bulk installation according to role permissions.
+- Customer: no package upload, package deletion, or installation by default. Customer access to package installation must be separately approved and permissioned; do not infer it from Account access.
+- Device assignment remains mandatory: an operator may only install to devices they are authorized to manage.
+- Enforce every permission on the backend, not only by hiding UI controls.
+- Audit upload, archive/delete, compatibility override, job creation, cancellation, retry, and result viewing.
+
+## H. UI Requirements
+
+Add an Admin navigation item **Package Manager / Quản lý TIPA** with:
+- Package Library.
+- Upload TIPA.
+- Package detail/version history.
+- Device compatibility preview.
+- Bulk installation wizard.
+- Installation job queue and job detail.
+- Per-device result table and error detail.
+
+Add a device detail section showing detected installation environment and supported package installation capability.
+
+Do not add a Customer package menu unless customer installation permission is explicitly approved. No fake progress bars, fake device compatibility, simulated installation success, or placeholder buttons.
+
+## I. Acceptance Tests
+
+At minimum:
+- Valid and invalid TIPA file validation.
+- Checksum generation and verification.
+- Package metadata safely parsed.
+- Compatibility matrix correctly blocks unknown/incompatible devices.
+- TrollStore adapter only runs when the exact environment is verified.
+- Jailbreak-only device without verified TIPA installer is blocked.
+- Bulk preflight reports every target device.
+- Per-device authorization and device assignment enforced.
+- Concurrency and duplicate-job prevention.
+- Disconnect during installation yields UNKNOWN when outcome is uncertain.
+- Retry behavior follows adapter idempotency rules.
+- Job history survives application restart.
+- Secrets are absent from logs.
+- No unsupported API or mock install result is used.
+
+## J. Audit and Release Gate
+
+TIPA management and bulk installation are not considered ready until Audit verifies:
+- Actual TIPA format and metadata inspection approach.
+- Exact TrollStore versions and supported iOS ranges from reliable documentation.
+- Whether each target device has TrollStore, including jailbroken devices.
+- A real, documented, authenticated installation interface for each supported environment.
+- A test device for each environment.
+- Reliable success verification and failure behavior.
+
+If any critical item is unverified, build the package-library UI and non-invasive metadata features only if safe, but keep installation actions disabled and report BLOCKED. Do not substitute a fake adapter.
