@@ -722,3 +722,18 @@ The initial product UI and workflows must assume a private LAN deployment.
 - Offline activation must remain available when the client cannot reach the LAN Activator.
 - Preserve a future migration path to a domain/HTTPS endpoint through configuration, but do not expose or enable that deployment mode until explicitly approved.
 - Never present a simulated LAN connection or fake activation status.
+
+
+---
+
+# EXISTING DEVICE / ACTIVATOR DISCOVERY STATUS UI
+
+If the audit dashboard includes progress/status for the authorized SSH discovery of `192.168.5.248`, show only factual read-only audit states:
+- Not checked.
+- SSH unavailable / access denied.
+- Connected; inventory pending.
+- Inventory complete.
+- Compatibility not verified.
+- Ready for an approved integration plan.
+
+Do not show credentials, private keys, tokens, raw license material, or unredacted sensitive configuration. Do not add UI controls that execute arbitrary shell commands or modify the target system. Any future maintenance action must be separately authorized, narrowly scoped, permission-checked, and audited.
