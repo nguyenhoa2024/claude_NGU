@@ -936,3 +936,23 @@ The existing web platform phases remain applicable. Sequence and dependencies mu
 ## 10. Precedence over earlier TIPA package-manager text
 
 Where earlier text in this document describes a TIPA Package Library, uploading third-party TIPA files, or bulk-installing TIPA packages to devices, interpret that as optional secondary administration only. The primary TIPA objective is now the original iOS TIPA Client plus the owner-managed online/offline Activator described in this addendum. Do not implement the old package manager as a substitute for the client product.
+
+
+---
+
+# DEPLOYMENT OVERRIDE – LAN-FIRST ACTIVATOR
+
+The first deployment of the TIPA product and its owner-managed Activator MUST be LAN-only.
+
+- Host the Activator API and related services on the same Ubuntu server used by this project, unless the audit finds a concrete technical reason that prevents it.
+- The TIPA client must initially connect to the Activator using a configurable private-LAN address or LAN hostname.
+- Keep the initial deployment on the existing project LAN boundary and approved port configuration. Do not assume or invent a port; inspect the current project configuration and port usage first.
+- Do not expose the Activator to the public internet in this phase.
+- Do not configure a public domain, public DNS, Cloudflare Tunnel, reverse proxy exposure, router port forwarding, public TLS endpoint, or external hosting unless the owner explicitly approves a later phase.
+- Do not weaken authentication or use plaintext credentials merely because the first deployment is on a LAN. Use authenticated requests and protect secrets. For production-sensitive traffic, assess a suitable TLS approach for the private LAN and document certificate trust requirements for iOS clients.
+- Online activation means online reachability to the Activator over the authorized LAN; it does not imply internet access.
+- Offline activation remains a separate signed-license workflow and must work without a live connection to the Activator, subject to the documented expiry/revocation limitations.
+- Provide a configurable Activator base URL so a future explicitly approved migration to a domain/HTTPS endpoint does not require redesigning the client.
+- Keep firewall and router changes out of scope. Do not open ports beyond the existing approved LAN service configuration.
+
+Any future public-internet deployment is a separate phase requiring explicit approval, threat model, TLS/domain plan, firewall review, rate limiting, monitoring, backups, and security review.
