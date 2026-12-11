@@ -322,3 +322,249 @@ Ghi vào `docs/PHASE-REPORT.md`:
 **Ưu tiên:** Security > Data Integrity > Stability > Performance > UI.
 
 **Bắt đầu ngay bằng PHASE 1 – AUDIT ONLY.** Trình bày báo cáo và chờ xác nhận trước khi triển khai thay đổi có rủi ro.
+
+---
+
+# PHẦN BỔ SUNG HOÀN THIỆN NGHIỆP VỤ – SOURCE OF TRUTH
+
+Phần này bổ sung và làm rõ các yêu cầu còn thiếu. Nếu có điểm mâu thuẫn với nội dung phía trên, ưu tiên quy định cụ thể tại phần bổ sung này. Đây vẫn là tài liệu thiết kế trước khi build; không được tự ý triển khai ngay.
+
+## A. Phạm vi sản phẩm và nguyên tắc đơn giản hóa
+
+- Sản phẩm chỉ có hai loại giao diện: Admin và Customer.
+- Vai trò mặc định: Super Admin, Admin và Customer. Không tạo thêm vai trò nếu nghiệp vụ thực tế chưa cần.
+- Không xây microservices, Redis, queue, Docker, Python Worker hoặc hệ thống monitoring riêng chỉ vì chúng có trong kiến trúc tham khảo. Chỉ chọn khi audit chứng minh cần thiết.
+- Ưu tiên modular monolith cho backend, một frontend và một database; Device Worker chỉ tách tiến trình khi SDK/giao thức XXTouch hoặc tải thực tế yêu cầu.
+- Không xây billing, payment, subscription, team chat, CRM, analytics nâng cao hoặc multi-tenant organization nếu chủ dự án chưa yêu cầu.
+- Không tạo trang/menu chỉ để lấp đầy sidebar. Mỗi mục phải có nghiệp vụ và dữ liệu thật; nếu chưa triển khai thì ẩn khỏi menu hoặc đánh dấu rõ “Chưa khả dụng”.
+- Không giả định XXTouch hỗ trợ API/stream/control nào. Chỉ bật tính năng đã xác minh qua tài liệu và thử nghiệm trên thiết bị được phép.
+
+## B. Device Management – nghiệp vụ đầy đủ
+
+### Danh sách thiết bị
+Các trường hiển thị tùy dữ liệu adapter có thể cung cấp:
+- Device ID ổn định.
+- Tên thiết bị do Admin đặt.
+- Model, iOS version.
+- IP LAN và cổng kết nối (chỉ hiển thị khi cần).
+- Trạng thái: Online, Offline, Connecting, Busy, Error, Unauthorized.
+- Pin, thời gian hoạt động, lần kết nối gần nhất nếu nguồn cung cấp.
+- Nhóm thiết bị.
+- Customer được cấp quyền sử dụng.
+- Phiên điều khiển hiện tại và người đang giữ lease.
+
+### Thao tác
+- Thêm/đăng ký thiết bị qua quy trình discovery hoặc nhập thủ công được xác minh.
+- Sửa tên, ghi chú, nhóm.
+- Kết nối/ngắt kết nối nếu API hỗ trợ.
+- Gán/bỏ gán Customer hoặc nhóm Customer.
+- Xem chi tiết, lịch sử trạng thái và lỗi kết nối.
+- Lọc theo trạng thái, nhóm, model, Customer.
+- Tìm kiếm theo Device ID/tên.
+- Chọn nhiều thiết bị để thực hiện thao tác hàng loạt chỉ khi thao tác đó an toàn và adapter hỗ trợ.
+- Xác nhận trước thao tác ngắt kết nối, thu hồi quyền hoặc xóa đăng ký.
+
+Không hiển thị pin, nhiệt độ, model hoặc trạng thái nếu thiết bị/API không cung cấp; dùng “Không có dữ liệu” thay vì giá trị tự tạo.
+
+### Device Groups và Assignment
+- Admin có thể tạo, đổi tên, xóa nhóm thiết bị.
+- Thiết bị chỉ thuộc nhóm theo quy tắc đã định; không tự tạo quan hệ phức tạp nếu chưa cần.
+- Có màn hình gán thiết bị cho Customer, xem danh sách thiết bị đã cấp.
+- Customer chỉ nhìn thấy thiết bị được cấp quyền.
+- Thay đổi assignment phải có audit log và có hiệu lực ngay với API, WebSocket và stream.
+- Thu hồi quyền phải chấm dứt session/lease hiện tại theo chính sách an toàn.
+
+### Device Detail
+Có các tab: Overview, Connection, Live Screen, Activity/Events, Assignment. Chỉ hiển thị tab khi dữ liệu/chức năng tương ứng tồn tại.
+
+## C. Live Screen – quy tắc vận hành và UX
+
+- Grid View có bộ lọc nhóm/trạng thái, tìm thiết bị và lựa chọn mật độ lưới.
+- Mỗi tile có tên, Device ID rút gọn, trạng thái, thời gian cập nhật và nút mở Single View.
+- Grid không tự phát tất cả stream độ phân giải cao nếu gây quá tải. Phải có giới hạn stream đồng thời và cơ chế preview nhẹ nếu transport hỗ trợ.
+- Single View có lựa chọn chất lượng/FPS chỉ khi adapter/transport hỗ trợ và phải hiển thị giá trị thực tế.
+- Khu vực điều khiển có tap, swipe, text input, home/back/screenshot chỉ khi API được xác minh hỗ trợ.
+- Có trạng thái Connecting, Live, Reconnecting, Offline, Permission Denied và Stream Error.
+- Có thông tin người đang điều khiển và thời hạn lease nếu áp dụng.
+- Một thiết bị chỉ có một controller active mặc định. Người khác có thể xem nếu được cấp quyền; takeover cần xác nhận và audit.
+- Khi tab đóng, người dùng logout, mất quyền, thiết bị offline hoặc hết lease: dừng stream và giải phóng mọi tài nguyên.
+- Không lưu frame/screenshot nhạy cảm lâu dài nếu chưa có yêu cầu và chính sách lưu trữ rõ ràng.
+- Không đưa stream URL, token điều khiển hoặc credential thiết bị vào HTML công khai, query log hoặc local storage.
+
+## D. Account Management – nghiệp vụ đầy đủ
+
+### Trường dữ liệu
+- UID (định danh nghiệp vụ).
+- Password, Cookie, Token (mã hóa khi lưu).
+- Note.
+- Status.
+- Owner.
+- Created At / Updated At.
+- Deleted At khi soft delete.
+
+Không lưu plaintext secrets. Không đưa Password/Cookie/Token vào log, URL, analytics hoặc clipboard tự động.
+
+### Danh sách Account
+- Search theo UID; filter theo trạng thái/ngày tạo/nhãn nếu có.
+- Pagination phía server.
+- Chọn nhiều dòng.
+- Ẩn secrets mặc định; reveal từng trường theo quyền, có cảnh báo và audit.
+- Copy từng trường là thao tác nhạy cảm; phải xác thực quyền và audit.
+- Không hiển thị toàn bộ Cookie/Token trong bảng.
+- Customer chỉ truy vấn dữ liệu có owner_user_id từ session server.
+
+### Thêm/Sửa
+- Form riêng cho một Account và bulk input nhiều dòng.
+- Format mặc định: UID|PASS|COOKIE|TOKEN.
+- Có thể thêm Note bằng form riêng; không tự đổi delimiter nếu chưa có quy ước.
+- Preview trước khi lưu: tổng dòng, hợp lệ, trùng, lỗi.
+- Chỉ rõ số dòng và lý do lỗi.
+- Chọn chính sách duplicate: bỏ qua hoặc cập nhật chỉ khi Admin cấu hình; mặc định không ghi đè dữ liệu đang có.
+- Bulk operation dùng transaction hoặc cơ chế batch an toàn; báo kết quả từng dòng.
+- Sửa UID/secrets phải ghi audit event nhưng không ghi giá trị secrets vào audit.
+
+### Delete / Trash
+- Soft delete trước; xác nhận trước khi xóa.
+- Trash hiển thị ngày xóa và người xóa.
+- Restore theo quyền.
+- Permanent delete chỉ Super Admin hoặc quyền đặc biệt, có xác nhận mạnh và audit.
+- Retention có cấu hình; không tự xóa dữ liệu khi chưa thiết lập chính sách.
+- Customer chỉ xóa/khôi phục Account của mình nếu được cấp quyền.
+
+### Import / Export
+- Import chỉ chấp nhận định dạng và loại file đã công bố.
+- Giới hạn kích thước file, số dòng, encoding; validate dữ liệu.
+- Preview và xác nhận trước khi import.
+- Export theo filter và quyền; secrets mặc định bị che hoặc loại bỏ.
+- Export đầy đủ secrets cần quyền riêng, xác nhận lại và audit.
+- File tạm phải xóa an toàn sau thời hạn ngắn; không lưu vào public directory.
+- Không tạo liên kết tải công khai không hết hạn.
+
+## E. User Management và quyền
+
+### User Management
+- Danh sách User: tên hiển thị, username/email đăng nhập, role, status, ngày tạo, lần đăng nhập gần nhất.
+- Tạo, sửa thông tin cơ bản, khóa/mở khóa, đặt lại mật khẩu qua flow an toàn.
+- Không cho Admin tự nâng quyền vượt quyền của mình.
+- Không cho xóa Super Admin cuối cùng.
+- Không hiển thị password hoặc password hash.
+- Khóa User phải revoke session và chấm dứt quyền stream/control đang hoạt động.
+
+### Permission matrix
+Quyền được kiểm tra ở backend, không chỉ ở giao diện. Các nhóm permission tối thiểu:
+- users: view/create/update/disable/reset-session.
+- roles: view/manage.
+- devices: view/register/update/delete/assign.
+- live_screen: view/control/takeover.
+- accounts: view/create/update/delete/restore.
+- account_secrets: reveal/copy/export.
+- import_export: import/export.
+- logs: view_activity/view_audit.
+- settings: view/update.
+- system: backup/restore/monitor.
+
+Mặc định deny. Customer chỉ có quyền trên tài nguyên của mình và thiết bị được gán. UI phải phản ánh đúng permission: ẩn/disable action không được phép, giải thích ngắn lý do; backend vẫn bắt buộc xác thực quyền.
+
+## F. Các trang hệ thống cần thiết – không mở rộng quá mức
+
+Admin:
+1. Dashboard.
+2. Devices.
+3. Device Groups.
+4. Device Detail.
+5. Live Screen Grid.
+6. Live Screen Single.
+7. Accounts.
+8. Users.
+9. Roles & Permissions.
+10. Import / Export.
+11. Trash.
+12. Activity & Audit Logs.
+13. System Settings.
+14. Profile / Login.
+
+Customer:
+1. Dashboard cá nhân.
+2. My Devices (chỉ nếu được cấp thiết bị).
+3. My Accounts.
+4. Profile.
+
+Các trang phụ như Notification Center, Error Center, Backup/Restore, System Monitoring chỉ làm thành trang riêng khi có nghiệp vụ thực sự; nếu không, đặt trong Settings hoặc Dashboard. Không tạo API Documentation riêng nếu API chưa được công bố; có thể giữ tài liệu trong docs.
+
+## G. Dashboard và thông báo
+
+Admin Dashboard:
+- Tổng Users, Accounts, Devices.
+- Online/Offline/Busy/Error.
+- Thiết bị mới kết nối hoặc mất kết nối gần đây.
+- Account mới tạo/cập nhật gần đây.
+- Hoạt động quản trị gần đây.
+- Tình trạng dịch vụ và tài nguyên server ở mức tổng quan nếu có nguồn đo.
+
+Customer Dashboard:
+- Tổng Account của chính mình.
+- Account mới thêm gần đây.
+- Thiết bị được cấp và trạng thái nếu có.
+- Thông báo quyền truy cập hoặc lỗi thao tác liên quan đến tài khoản của mình.
+
+Thông báo:
+- Chỉ tạo thông báo có nguồn sự kiện thật.
+- Không tạo notification giả.
+- Có trạng thái đã đọc/chưa đọc và giới hạn lưu trữ.
+- Không đưa secrets vào nội dung thông báo.
+
+## H. Database và quy tắc dữ liệu
+
+Các entity tối thiểu sau audit có thể cần:
+- users
+- roles / permissions (hoặc cấu trúc RBAC đơn giản tương đương)
+- user_sessions
+- accounts
+- devices
+- device_groups
+- device_assignments
+- device_sessions / leases
+- activity_logs / audit_logs
+- notifications (chỉ khi notification center được triển khai)
+- app_settings
+
+Không bắt buộc tạo bảng riêng nếu ORM/schema hiện tại giải quyết đơn giản hơn. Dùng foreign keys, unique constraints, indexes và transactions phù hợp. Mọi thay đổi schema qua migration có version. Xác định retention và soft-delete rõ ràng.
+
+## I. UI và i18n bổ sung
+
+- Ngày giờ, số lượng và định dạng hiển thị theo locale; timezone cấu hình rõ ràng, mặc định lấy timezone server hoặc user setting được xác định.
+- VI/EN phải bao gồm validation, API error mapping, trạng thái stream, quyền bị từ chối và confirm dialog.
+- Bảng secrets phải che mặc định trong cả hai ngôn ngữ.
+- Bảng lớn phải có server pagination; virtualize khi cần.
+- Search có debounce và hủy request cũ.
+- Filter có thể reset và hiển thị filter đang áp dụng.
+- Bulk action phải có số lượng được chọn và bước xác nhận.
+- Có empty/loading/error/permission-denied state riêng.
+- Không hiển thị menu chưa triển khai như tính năng đã có.
+
+## J. Acceptance tests bổ sung
+
+- Customer A không thể đọc/sửa/xóa Account của Customer B bằng cách đổi ID.
+- Customer không thể gọi API Admin dù biết endpoint.
+- Thu hồi assignment chấm dứt quyền điều khiển và stream.
+- Hai controller cùng yêu cầu một thiết bị: chỉ một lease được cấp.
+- Reconnect nhiều lần không tạo stream/socket/process trùng.
+- Reveal/copy/export secrets đều được permission-check và audit.
+- Bulk import không ghi đè dữ liệu khi chưa xác nhận chính sách.
+- Restore từ Trash giữ đúng owner và metadata.
+- Khóa User revoke session.
+- Ngôn ngữ/theme được giữ sau đăng nhập và khi refresh.
+- Không có trang hoặc action giả khi backend chưa hỗ trợ.
+
+## K. Phạm vi build được khóa
+
+Trước khi bắt đầu PHASE 2, phải có báo cáo audit và chốt:
+- Phiên bản XXTouch/XXTLanControl thực tế.
+- Cách kết nối và điều khiển được xác minh.
+- Quy mô thiết bị mục tiêu và số stream đồng thời.
+- Cấu hình Ubuntu thực tế.
+- Chính sách Admin/Customer và quyền thiết bị.
+- Chính sách lưu trữ Account, Trash và backup.
+- Phương thức truy cập LAN và subnet được phép.
+
+Không tự suy đoán các giá trị này. Nếu chưa biết, ghi là OPEN QUESTION và hỏi chủ dự án đúng thời điểm cần quyết định.
