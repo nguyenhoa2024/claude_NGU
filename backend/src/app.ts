@@ -31,7 +31,10 @@ export function createApp() {
         useDefaults: true,
         directives: {
           'default-src': ["'self'"],
-          'img-src': ["'self'", 'data:'],
+          // blob: is required so Live Screen snapshots (fetched as blobs and shown
+          // via URL.createObjectURL) can paint; without it the browser silently
+          // blocks the <img src="blob:…"> and the screen stays empty.
+          'img-src': ["'self'", 'data:', 'blob:'],
           'style-src': ["'self'", "'unsafe-inline'"],
           'connect-src': ["'self'", 'ws:', 'wss:'],
           'script-src': ["'self'"],
