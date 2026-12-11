@@ -606,3 +606,102 @@ Do not expose Package Manager or installation controls to Customers by default. 
 - Never use mock progress, fake success, fabricated compatibility, or inert buttons.
 - All strings must be available in Vietnamese and English.
 - Ensure responsive operation on desktop, tablet, and phone.
+
+
+---
+
+# PRODUCT UI OVERRIDE – ORIGINAL TIPA CLIENT + OWNER ACTIVATOR
+
+This addendum corrects the earlier Package Manager UI direction. Preserve the Green Professional visual system, responsive behavior, VI/EN, Light/Dark themes, accessibility, and all existing web Admin/Customer pages.
+
+## 1. Admin Dashboard – Activator / License Management
+
+Add an Admin-only navigation section **Activator / Quản lý kích hoạt**.
+
+### License overview
+- Total licenses.
+- Active, expired, suspended, revoked licenses.
+- Online activations and offline license issuance counts.
+- Recent activation failures.
+- Client version distribution, only from real telemetry.
+
+### License list
+Columns:
+- License/key identifier (mask sensitive portions).
+- Customer/owner.
+- Product/plan or entitlement set.
+- Status.
+- Expiry.
+- Activation usage / allowed device count.
+- Last online validation.
+- Actions permitted by role.
+
+Actions:
+- Create license.
+- Edit allowed policy fields.
+- Renew/extend.
+- Suspend/resume.
+- Revoke.
+- View activation history.
+- Manage bound devices.
+- Generate offline signed license.
+- Export reports subject to permission.
+
+### License detail
+Tabs:
+- Overview.
+- Bound devices.
+- Activation history.
+- Offline license artifacts.
+- Entitlements/features.
+- Audit events.
+
+Never display private signing keys or permanent server secrets.
+
+## 2. Online activation operations
+- Show actual activation events and server results.
+- Distinguish pending, successful, rejected, expired, revoked, rate-limited, and error states.
+- Show safe error codes and timestamps.
+- Do not expose raw tokens or sensitive device identifiers.
+
+## 3. Offline activation workflow
+Provide a guided workflow:
+1. Select license and policy.
+2. Review device-binding claims available from a legitimate client-generated request.
+3. Generate signed offline license on the server/admin side.
+4. Download the signed artifact.
+5. Client imports and verifies it locally.
+6. Display the result only when the client reports verified activation.
+
+Clearly explain that offline revocation cannot take effect immediately while the device remains disconnected.
+
+## 4. Customer Dashboard
+Add a **My License / Giấy phép của tôi** page only for the Customer's own license:
+- License status and expiry.
+- Bound device list with privacy-safe identifiers.
+- Activation instructions.
+- Offline activation request/import workflow.
+- Client version and compatibility notice.
+
+Do not expose license administration, other customers, server settings, or signing operations to Customers.
+
+## 5. TIPA Client UI (separate iOS application)
+
+The iOS client is not the web Admin Dashboard. Its interface should use a consistent Green Professional visual language adapted to iPhone:
+- Home/status screen.
+- Activation screen (online and offline).
+- License and bound-device details.
+- Device capability/status dashboard.
+- Feature/task screens only for verified implemented capabilities.
+- Connection diagnostics.
+- App version/update information.
+- Help and privacy information.
+
+Show explicit states: Not Activated, Activating, Active, Expired, Revoked, Offline, Needs Revalidation, Unsupported Environment, and Error.
+
+Never show a control that has no implemented and verified backend/device capability.
+
+## 6. Previous Package Manager UI
+The earlier TIPA Package Library and bulk installer is secondary/optional. Do not make it the main TIPA product UI. Retain only if separately justified as an Admin distribution tool; keep it distinct from Activator and from the actual iOS TIPA Client.
+
+All UI must remain bilingual, responsive, accessible, and backed by real data. No mock license statuses, fake activations, fake telemetry, fake install progress, or placeholder actions.
