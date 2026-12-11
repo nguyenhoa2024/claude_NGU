@@ -544,3 +544,65 @@ Trước khi báo hoàn thành:
 ## 26. Quy tắc scope UI
 
 Không thiết kế trước các module không nằm trong scope đã duyệt. Không thêm billing, payment, subscription, CRM, chat, analytics phức tạp hoặc nhiều cấp organization. Không tạo menu rỗng, button giả, biểu đồ giả hoặc mock data trong production. Mọi module UI phải ánh xạ tới một use case, permission và nguồn dữ liệu cụ thể.
+
+
+---
+
+# ADDENDUM – TIPA PACKAGE MANAGER UI
+
+Preserve all existing Green Professional design, navigation, responsive, localization, accessibility, and no-fake-data requirements.
+
+## Admin navigation
+
+Add **Quản lý TIPA / Package Manager** as an Admin-only module.
+
+### Package Library
+- Table/grid with package name, version, bundle ID, size, checksum status, upload date, and available compatibility metadata.
+- Upload TIPA action with file validation and upload progress.
+- Search, filters, sort, version history, package details, and archive/delete controls subject to permissions.
+- Empty, loading, upload error, invalid file, checksum mismatch, and permission-denied states.
+
+### Bulk Install Wizard
+Step 1: Select package and version.  
+Step 2: Select target devices or device group.  
+Step 3: Run compatibility preflight.  
+Step 4: Show a device-by-device review:
+- Compatible
+- Incompatible
+- Needs review
+- Offline
+- Not verified
+
+Step 5: Explicit confirmation with package identity, checksum, target count, and excluded devices.  
+Step 6: Show installation job progress and per-device results.
+
+### Installation Jobs
+- Job list with creator, package/version, target count, start time, and overall status.
+- Job detail with one row per device.
+- States: Queued, Preflight, Installing, Verifying, Success, Failed, Skipped, Cancelled, Unknown.
+- Display actual error details in a safe, redacted form.
+- Retry only when the backend confirms retry is safe.
+- Do not show success until installation is verified.
+
+### Device Detail
+Show only verified facts:
+- iOS version/model when available.
+- Jailbreak status/type when verified.
+- TrollStore presence/version when verified.
+- Supported installation adapter and compatibility result.
+- Last compatibility check time.
+
+Do not invent a TrollStore status or infer that a jailbreak device can install TIPA.
+
+## Customer UI
+Do not expose Package Manager or installation controls to Customers by default. Only add customer package access if a separate permission is explicitly approved and implemented server-side.
+
+## Visual behavior
+- Use compact, readable status labels and progress indicators.
+- Distinguish unknown from failed and offline.
+- Show compatibility reasons, not just colored badges.
+- Keep bulk actions disabled until preflight completes and all selected targets are eligible.
+- Provide confirmation before starting installation.
+- Never use mock progress, fake success, fabricated compatibility, or inert buttons.
+- All strings must be available in Vietnamese and English.
+- Ensure responsive operation on desktop, tablet, and phone.
