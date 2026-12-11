@@ -1,0 +1,339 @@
+# PRE-BUILD AUDIT CHECKLIST
+## iPhone Device Control & Account Manager
+
+**Repository:** nguyenhoa2024/claude_NGU  
+**Purpose:** Verify the real environment, requirements, and integration capabilities before any implementation begins.  
+**Mode:** AUDIT ONLY — no application build, no dependency installation, no configuration changes, and no service restart.
+
+---
+
+## 1. Non-negotiable rules
+
+- Do not write, modify, delete, move, or overwrite project files during this audit.
+- Do not install, update, or remove packages, runtimes, system services, or jailbreak tools.
+- Do not change firewall rules, open ports, edit network configuration, create tunnels, configure domains, or expose the server to the internet.
+- Do not restart, stop, or reload any running service or device.
+- Do not run destructive, cleanup, reset, migration, permission-changing, or database-writing commands.
+- Do not print passwords, cookies, tokens, private keys, session identifiers, or other secrets in the report. Redact sensitive values.
+- Do not guess XXTouch/XXTLanControl APIs, ports, authentication methods, payload formats, or device capabilities.
+- If a check could affect a running system, skip it and explain why.
+- Preserve existing project files and all existing server logic. The two V2 prompt documents remain authoritative for product scope and UI requirements.
+
+## 2. Audit report format
+
+Create no files during this phase. Return the report directly in the Claude Code response using this structure:
+
+1. Executive summary: READY / READY WITH BLOCKERS / NOT READY.
+2. Findings table: item, observed result, evidence/command, status, impact.
+3. Blockers: facts that prevent safe implementation.
+4. Risks and unknowns: items requiring confirmation.
+5. Recommended next phase: exact scope and prerequisites.
+6. Explicit statement confirming no files/configurations/services/firewall rules were changed.
+
+Never mark an item PASS without observed evidence. Use **NOT VERIFIED** when evidence is unavailable and **NOT APPLICABLE** only with an explanation.
+
+---
+
+## 3. Ubuntu host audit (read-only)
+
+Collect, where available:
+
+- Distribution name/version, kernel, architecture, hostname.
+- CPU model and logical CPU count.
+- Total/available RAM and swap.
+- Disk capacity and free space for the intended project filesystem.
+- Current user, groups, sudo availability (do not change privileges).
+- System time and timezone.
+- Network interfaces and local IP addresses; do not disclose public IP unless necessary.
+- Existing listening TCP ports and owning process names/PIDs.
+- Existing firewall technology and status: UFW, nftables, iptables, or other. Inspect only; do not alter rules.
+- Relevant service/process status for Node.js or an existing project process, if present.
+
+Use read-only inspection commands only. Examples include:
+
+```bash
+cat /etc/os-release
+uname -a
+uname -m
+lscpu
+free -h
+df -h
+id
+groups
+timedatectl
+ip -brief address
+ss -lntup
+```
+
+For firewall inspection, choose commands appropriate to tools already installed, such as `ufw status verbose`, `nft list ruleset`, or `iptables -S`. Do not install firewall utilities. Redact sensitive network details in the report.
+
+### Host readiness checks
+
+- Is the Ubuntu version supported and receiving security updates?
+- Is there sufficient CPU, RAM, and disk for the intended initial LAN workload?
+- Is port **8000** already occupied? If so, identify the process; do not stop it.
+- Is the current firewall active? What would need to be reviewed before a later LAN-only deployment?
+- Is the machine reachable from the intended LAN clients? Do not change networking to test this.
+- Are there existing services or projects that could conflict with the planned application?
+
+Do not open port 8000 during the audit.
+
+---
+
+## 4. Runtime and development-tool audit (read-only)
+
+Check whether these tools already exist and record exact versions/paths:
+
+- Git
+- Node.js
+- npm (and pnpm/yarn only if already installed)
+- Python only if an existing component requires it
+- PostgreSQL client/server, if present
+- Redis, if present
+- Existing process managers such as systemd, PM2, or Docker, if present
+
+Examples:
+
+```bash
+git --version
+node --version
+npm --version
+command -v git node npm
+```
+
+For optional tools, report **NOT INSTALLED** rather than installing them.
+
+Check repository state:
+
+- Repository root and current branch.
+- Working tree status.
+- Latest commit.
+- Existing files and directories.
+- Existing package manifests, lockfiles, environment examples, CI workflows, tests, and application source.
+- Whether there is any existing application code that must be preserved.
+
+Do not run dependency installation, build, test commands that write artifacts, formatters, linters that modify files, or automatic fixes. If a read-only test command cannot be guaranteed, do not run it.
+
+---
+
+## 5. XXTouch / XXTLanControl integration audit
+
+This is a critical gate. Verify the actual product and protocol before designing or implementing an adapter.
+
+Collect only from accessible, legitimate sources and the user's supplied environment:
+
+- Exact product name and version (XXTouch, XXTLanControl, or other variant).
+- Device-side iOS version and relevant jailbreak/runtime environment, if supplied.
+- Official or supplied documentation, SDKs, sample code, and protocol references.
+- Supported connection method and transport.
+- Authentication and authorization mechanism.
+- Actual configured port(s), if documented or observable without probing or changing devices.
+- Supported operations: device discovery, status, screenshot/stream, touch, keyboard, buttons, file transfer, and other capabilities.
+- Request/response formats, error codes, rate limits, concurrency limits, and session lifecycle.
+- Compatibility constraints and known limitations.
+
+Rules:
+
+- Do not scan device ports, brute-force endpoints, bypass authentication, or send speculative requests.
+- Do not assume that AutoTouch APIs are the same as XXTouch or XXTLanControl APIs.
+- Do not infer an API from a UI screenshot or an undocumented port.
+- Do not expose device credentials or tokens in the report.
+- If documentation or a test device is unavailable, mark integration **BLOCKED — NOT VERIFIED**.
+
+Deliver an evidence-based capability matrix:
+
+| Capability | Verified support | Evidence/version | Limitation |
+|---|---|---|---|
+| Device discovery | PASS / NO / NOT VERIFIED | Source | Details |
+| Device status | PASS / NO / NOT VERIFIED | Source | Details |
+| Screenshot/live stream | PASS / NO / NOT VERIFIED | Source | Details |
+| Touch/control | PASS / NO / NOT VERIFIED | Source | Details |
+| Keyboard/input | PASS / NO / NOT VERIFIED | Source | Details |
+| Authentication | PASS / NO / NOT VERIFIED | Source | Details |
+| Concurrent devices | PASS / NO / NOT VERIFIED | Source | Details |
+| Disconnect/reconnect | PASS / NO / NOT VERIFIED | Source | Details |
+
+Only verified capabilities may be included in the implementation plan.
+
+---
+
+## 6. Product-scope confirmation
+
+Use the two existing V2 prompts as the source of truth:
+
+- `prompts/IPHONE_CONTROL_ACCOUNT_MANAGER_V2.md`
+- `prompts/UI_GREEN_PROFESSIONAL_V2.md`
+
+Confirm that the planned first release remains limited to:
+
+### Roles
+- Super Admin
+- Admin
+- Customer
+
+### Admin
+- Dashboard with real system data only.
+- Device management, groups, detail, and customer assignment.
+- Live Screen Grid View and Single View, limited to verified device capabilities.
+- Account management.
+- User management.
+- Activity/audit history.
+- Essential settings.
+
+### Customer
+- Own account list and account operations allowed by policy.
+- Only devices explicitly assigned to that customer.
+- Profile and essential account settings.
+
+### Account data
+- UID, Password, Cookie, Token.
+- Bulk import format: `UID|PASS|COOKIE|TOKEN`.
+- Validate each line and preview before import.
+- Do not silently overwrite duplicates.
+- Hide secrets by default and enforce server-side authorization for reveal/copy/export operations.
+
+### Explicit exclusions unless the user later requests them
+- Billing, payments, subscriptions, CRM, chat, public API marketplace, and complex analytics.
+- Empty navigation items or non-functional controls.
+- Public internet deployment, domain, reverse proxy, tunnel, or port forwarding.
+- Additional roles, multi-tenant organizations, microservices, Redis, workers, or Docker without a demonstrated need.
+
+Record any contradiction between the prompts and observed repository state. Do not silently change the requirements.
+
+---
+
+## 7. Security and data-isolation design review
+
+Do not implement anything in this phase. Determine whether the proposed design has explicit answers for:
+
+- Password hashing using a modern password-hashing algorithm.
+- Encryption at rest for Cookie and Token secrets, with key storage outside source control.
+- Server-side role checks on every protected operation.
+- Customer ownership checks on every Account query and mutation.
+- Device assignment checks on every device view/control operation.
+- Protection against IDOR and insecure direct object references.
+- Session expiration, logout, and session revocation.
+- CSRF protection where cookie-based sessions are used.
+- Restrictive CORS and secure HTTP headers.
+- Rate limits for login and sensitive operations.
+- Secret redaction in logs, errors, backups, and exports.
+- Audit events for sensitive account and device actions.
+- Safe backup and restore approach.
+
+Flag any design item that is not specified. Never create or display real secrets during the audit.
+
+---
+
+## 8. Live Screen and resource-lifecycle review
+
+Before implementation, identify the constraints that must be confirmed:
+
+- Expected total registered devices.
+- Expected simultaneously connected devices.
+- Expected simultaneous live streams.
+- Expected number of Admin and Customer users.
+- Target resolution/frame rate and acceptable latency, if known.
+- Whether control is exclusive per device.
+- How a control lease expires and is released.
+- Cleanup behavior on browser close, tab close, network loss, device disconnect, and server shutdown.
+- WebSocket reconnect strategy and backoff.
+- Stream backpressure and per-user/device resource limits.
+- CPU/RAM/network monitoring and a way to detect leaked sockets, timers, listeners, and streams.
+
+Do not invent capacity numbers. If workload targets are unknown, list them as questions for the user and propose conservative configurable limits only in a later design phase.
+
+---
+
+## 9. Database, backup, and recovery review
+
+If a database already exists, inspect its type/version and schema without modifying it. Do not print customer data or secrets.
+
+Determine:
+
+- Whether a database already exists or must be selected later.
+- Whether migrations are already present.
+- Which data is essential to back up.
+- Where encryption keys would be stored separately from database backups.
+- Backup frequency and retention requirements still needing user confirmation.
+- Restore procedure and how restore integrity will be verified.
+- Whether Trash/soft-delete behavior is required by the V2 prompts.
+
+Do not create databases, migrations, backups, or test records during Audit Only.
+
+---
+
+## 10. UI and accessibility review
+
+Use **Sample 09 — Green Professional** as the approved visual direction.
+
+Verify the requirements are represented in the UI prompt:
+
+- Vietnamese and English through centralized i18n.
+- Light and Dark themes.
+- Responsive PC, laptop, tablet, and phone layouts.
+- Admin and Customer navigation kept separate.
+- Real data states: loading, empty, error, offline, permission denied, and success.
+- No fake buttons, fake device statuses, or mock production data.
+- Keyboard accessibility, visible focus, readable contrast, and touch targets.
+- Account secrets hidden by default.
+
+No UI implementation or screenshot generation during this audit.
+
+---
+
+## 11. Test and release gates
+
+Recommend a test plan for later phases. Do not run destructive tests against a real device or existing production data.
+
+Minimum planned test coverage:
+
+- Authentication and session revocation.
+- Role and customer data isolation.
+- Device assignment and assignment revocation.
+- Secret encryption and redaction.
+- Bulk import validation and duplicate handling.
+- Trash/restore behavior, if included.
+- Device disconnect/reconnect.
+- Exclusive device-control lease.
+- Live stream cleanup and resource limits.
+- Backup/restore integrity.
+- Vietnamese/English and Light/Dark UI.
+- Responsive layout at 360, 390, 768, 1024, 1366, and 1920 px.
+- Memory/resource soak test using a safe test environment.
+
+Each phase must have:
+1. Defined scope.
+2. Backup/rollback plan where applicable.
+3. Automated tests.
+4. Manual acceptance checks.
+5. A written result: PASS / FAIL / BLOCKED.
+6. User approval before moving to the next phase.
+
+---
+
+## 12. Questions to return only if evidence cannot answer them
+
+Ask only essential unresolved questions, grouped clearly:
+
+1. Exact XXTouch/XXTLanControl version and access to official documentation or a test device.
+2. Ubuntu server specifications and whether this is a dedicated machine or shared with other services.
+3. Estimated registered devices and simultaneous live streams.
+4. Whether the initial system is for one administrator managing customers, or multiple independent administrators.
+5. Backup retention and recovery expectations.
+
+Do not ask the user to repeat information already present in the repository or supplied environment.
+
+---
+
+## 13. Final decision rules
+
+### READY
+Use only when all critical environment, security, and integration prerequisites are verified.
+
+### READY WITH BLOCKERS
+Use when the general architecture can be planned, but one or more non-critical details need confirmation. Clearly separate work that can proceed from work that must wait.
+
+### NOT READY
+Use when critical prerequisites are unknown or unsafe, especially when the XXTouch protocol, authentication, or device-control capabilities are unverified.
+
+**Default next action after this audit:** present findings and wait for user approval. Do not automatically start Phase 2 or begin coding.
