@@ -956,3 +956,23 @@ The first deployment of the TIPA product and its owner-managed Activator MUST be
 - Keep firewall and router changes out of scope. Do not open ports beyond the existing approved LAN service configuration.
 
 Any future public-internet deployment is a separate phase requiring explicit approval, threat model, TLS/domain plan, firewall review, rate limiting, monitoring, backups, and security review.
+
+
+---
+
+# EXISTING DEVICE SSH AUDIT – AUTHORIZED READ-ONLY DISCOVERY
+
+The owner has identified `192.168.5.248` as an existing device/system under their administration and has confirmed authorization to access it over SSH.
+
+Before deciding whether the existing TIPA/device stack can be retained while replacing its Activator with the project's own LAN Activator:
+- Treat `192.168.5.248` as an audit target only; do not assume its OS, SSH username, root access, filesystem layout, running services, or product version.
+- Use SSH only with credentials supplied/managed by the owner. Never ask the owner to paste passwords, private keys, tokens, or license secrets into Git or prompts.
+- Begin with read-only system, process, storage, network-listener, package/version, and application-layout inventory.
+- Inspect only files and configuration the owner is authorized to access. Redact secrets and personal data from all notes and logs.
+- Do not modify, patch, decrypt, re-sign, disable, or bypass third-party licensing, authentication, code-signing, integrity checks, or access controls.
+- Determine whether there is an officially supported configuration/API or owner-controlled source code for pointing the client to a different Activator.
+- If the owner has the source code and rights to modify it, assess the minimum scoped change needed to configure the project's own Activator endpoint and validate compatibility.
+- If the existing system is closed-source or uses an undocumented/private protocol, do not assume endpoint substitution is sufficient. Report the unknowns and recommend an independently implemented client/server interface or authorized vendor documentation.
+- Keep the existing system unchanged during audit. Any migration or modification requires a separate approved implementation plan and backup/rollback plan.
+
+The target Activator for the new product remains the Ubuntu project server on the private LAN. The SSH audit target and the Ubuntu Activator host are distinct roles unless verified otherwise.
