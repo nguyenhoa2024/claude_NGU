@@ -402,3 +402,108 @@ Provide a matrix with separate rows for:
 Each result must be PASS / FAIL / NOT VERIFIED, with evidence and limitations.
 
 **Release gate:** If a device environment has no verified TIPA installation interface, mark that environment BLOCKED. Package library and metadata management may be planned separately, but installation must remain disabled. Never create a fake adapter or report simulated installation as success.
+
+
+---
+
+# PRODUCT DIRECTION ADDENDUM – ORIGINAL TIPA CLIENT & OWNER-MANAGED ACTIVATOR AUDIT
+
+This section extends the read-only pre-build audit. It supersedes the earlier assumption that the TIPA scope is primarily a package manager/bulk installer.
+
+## 1. Product feasibility
+Audit the feasibility of building an original iOS application distributed as a TIPA, with an owner-managed Activator Server supporting both online and offline activation.
+
+Identify:
+- Available Mac/Xcode or other legitimate build/signing environment and exact versions.
+- Existing iOS project/source files, if any.
+- Supported packaging workflow and signing requirements.
+- Target iOS versions and device models.
+- Test devices and their actual environments: standard iOS, TrollStore, jailbreak, or jailbreak plus TrollStore.
+- Distribution and installation constraints for each target environment.
+- Whether the project owner has authorization to test on the supplied devices.
+
+Do not claim a TIPA can be built, signed, installed, or run on a given OS without evidence. Do not install or modify a device during Audit Only.
+
+## 2. Device feature feasibility matrix
+For every requested XXTouch-inspired feature, identify the documented implementation path:
+- Public Apple framework/API, where available.
+- Supported entitlement and signing requirement.
+- Authorized TrollStore capability, only when documented and verified for the exact environment.
+- Jailbreak-specific integration, only when the user owns/controls the device and the interface is documented and authorized.
+- Required helper/service and lifecycle.
+- iOS/jailbreak compatibility.
+- Permission and user-consent requirements.
+
+Explicitly distinguish:
+- App UI capability.
+- Standard iOS app capability.
+- TrollStore-specific capability.
+- Jailbreak/helper capability.
+- Remote server capability.
+
+Do not copy XXTouch code, reverse-engineer private protocols, guess private endpoints, bypass platform security controls, or assume that a TIPA automatically has unrestricted device privileges.
+
+## 3. Activator Server audit
+Inspect current repository and environment for an existing server or service that could host the Activator. Record:
+- Host OS and resources.
+- Existing Node.js/runtime and database availability.
+- Existing services/ports and conflicts.
+- LAN-only deployment constraints.
+- HTTPS/TLS options and certificate approach appropriate to the intended environment.
+- Secret/key storage options outside Git.
+- Backup and restore requirements.
+
+Do not open ports, alter firewall, create certificates, install dependencies, or restart services in Audit Only.
+
+## 4. Online activation design verification
+Determine requirements for:
+- Versioned activation API.
+- Client authentication and request integrity.
+- License state, expiry, device binding, and activation limits.
+- Nonces/request IDs/timestamps and replay protection.
+- Signed server responses or short-lived entitlement tokens.
+- Rate limits and idempotency.
+- Revocation and periodic revalidation.
+- Safe storage on the client and server.
+- Audit logging and secret redaction.
+
+Never embed a permanent server secret in the TIPA.
+
+## 5. Offline activation design verification
+Determine a feasible asymmetric-signature workflow:
+- Client-generated activation request with minimal device-binding claims.
+- Admin/server-generated signed license artifact.
+- Public-key verification in the client.
+- Private signing key protected outside source control and outside the TIPA.
+- License claims, product identity, validity, features, device binding, key ID, and policy version.
+- Expiry handling and clock/tamper limitations.
+- Key rotation and migration.
+- Import/export UX for disconnected devices.
+- Explicit limitation: revocation cannot be instantaneous when a client remains offline.
+
+Do not implement cryptography during Audit Only. Do not invent device identifiers or rely on restricted private identifiers without documented authorization.
+
+## 6. Required test materials
+Record whether the project owner can provide:
+- A Mac/Xcode build environment or other verified TIPA build pipeline.
+- One supported TrollStore test device, if that target is required.
+- One supported jailbreak test device, if that target is required.
+- Exact iOS and jailbreak/TrollStore versions.
+- A test Activator hostname or LAN endpoint policy.
+- A test license and test signing-key procedure (never request production private keys in chat).
+- Feature requirements for the device-control functions expected in the first release.
+
+## 7. Audit output and blockers
+Return separate readiness results for:
+- iOS TIPA build and packaging.
+- TrollStore distribution/installation.
+- Jailbreak environment support.
+- Device feature/API feasibility.
+- Online Activator.
+- Offline signed activation.
+- Admin license dashboard.
+- Integration with existing Account and Device Management.
+
+Use PASS / FAIL / NOT VERIFIED with evidence. If no valid build/signing environment or documented device API is available, mark that part BLOCKED. Do not fabricate a build pipeline, activation protocol, or device-control capability.
+
+**Default next step:** report findings and wait for approval. Do not start coding or change the earlier audit-only safety rules.
