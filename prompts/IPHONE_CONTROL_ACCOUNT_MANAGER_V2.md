@@ -742,3 +742,197 @@ TIPA management and bulk installation are not considered ready until Audit verif
 - Reliable success verification and failure behavior.
 
 If any critical item is unverified, build the package-library UI and non-invasive metadata features only if safe, but keep installation actions disabled and report BLOCKED. Do not substitute a fake adapter.
+
+
+---
+
+# PRODUCT DIRECTION OVERRIDE – OWN iOS TIPA CLIENT + OWN ACTIVATOR
+**This section corrects the earlier TIPA Package Manager addendum. It is the authoritative product direction for the TIPA-related scope.**
+
+## 1. Correct product definition
+
+The goal is NOT merely to upload, store, and remotely install third-party TIPA files.
+
+The goal is to develop an original iOS application distributed as a **TIPA**, with a device-management feature set inspired by the general user experience of XXTouch, while using:
+- Our own application code and user interface.
+- Our own documented client/server protocol.
+- Our own Activator Server, operated and administered by the project owner.
+- Our own online and offline license activation and validation flows.
+- A backend integrated with the existing Admin/Customer Account and Device Management system where appropriate.
+
+Do not copy XXTouch source code, proprietary protocol, private APIs, branding, assets, or bypass mechanisms. Implement equivalent product concepts only through documented, authorized interfaces and independently designed code.
+
+The earlier Package Library / bulk TIPA installation feature is no longer the primary product objective. Retain it only as an optional future distribution/administration feature if it has a clear need; do not let it replace development of the actual iOS TIPA client.
+
+## 2. Product components
+
+### A. iOS TIPA Client
+Build an original iOS client package suitable for the verified installation/distribution method.
+
+The client may include, subject to verified OS and entitlement capabilities:
+- Device information and health/status view.
+- Device-side task and automation controls.
+- Authorized device management actions.
+- Secure connection to the owner's Activator Server.
+- Activation status, license details, and device binding information.
+- Client version, update availability, diagnostics, and support information.
+- Clear connection, permission, and activation states.
+
+Create a capability matrix before implementation. Every feature must be tied to a real, supported API, framework, entitlement, or explicitly installed device-side component. Do not promise a capability merely because a comparable tool has it.
+
+### B. Activator Server (owner-managed)
+The Activator Server is a first-party backend owned and operated by the project owner. It must not depend on an external XXTouch activation service.
+
+Responsibilities:
+- Client authentication and activation.
+- License/key issuance and lifecycle management.
+- Online activation and periodic validation.
+- Offline activation using cryptographically signed license data.
+- Device binding and authorized re-binding policy.
+- Revocation, expiry, suspension, and renewal.
+- Client version and compatibility policy.
+- Activation audit trail and security event logging.
+- Admin API and Dashboard integration.
+
+Keep the Activator as a clearly separated backend module/service boundary. A separate deployable service is optional and must be chosen after the environment audit; do not force microservices without need.
+
+## 3. License and activation model
+
+Support both activation modes.
+
+### Online activation
+- Client connects to the configured owner-managed HTTPS Activator endpoint.
+- Server authenticates the activation request and validates the license.
+- Server applies license status, expiry, device binding limits, and policy.
+- Server returns a short-lived signed activation response or entitlement token.
+- Client stores only the minimum protected activation state.
+- Client periodically revalidates according to a configurable policy.
+- Revoked, expired, suspended, malformed, or invalid licenses must be handled explicitly.
+- Use TLS and authenticated requests. Never place a permanent server secret inside the TIPA.
+
+### Offline activation
+- Admin issues a signed license file or activation payload from the owner-managed system.
+- The payload contains only necessary claims, such as product, license identifier, device binding identifier, permitted features, issue time, expiry (if applicable), and policy version.
+- Sign offline licenses with an asymmetric signing scheme. The private signing key stays only on the Activator/admin side, protected outside source control.
+- Embed or provision only the public verification key in the client.
+- Client verifies signature, product identity, validity period, device binding, and policy locally.
+- Provide a controlled export/import workflow for activation request and signed response when a device has no network.
+- Define offline validity and revocation limitations clearly. Offline licenses cannot receive immediate revocation updates while disconnected; do not claim otherwise.
+- Support key rotation with key identifiers and a documented transition plan.
+- Do not use hardcoded shared secrets or reversible obfuscation as license security.
+
+### Device binding and abuse controls
+- Define which stable, privacy-respecting device identifiers are actually available and permitted on each supported iOS/jailbreak environment.
+- Do not rely on private APIs or restricted identifiers without documented authorization.
+- Minimize collected identifiers and disclose their use.
+- Support configurable activation count, device transfer/rebind, and admin revocation.
+- Protect against replay using nonces, timestamps, request IDs, and server-side idempotency where applicable.
+- Do not promise impossible anti-tamper guarantees. Client-side checks can be modified on a compromised device; treat server-side authorization as authoritative for online features.
+
+## 4. Activator administration
+
+Add Admin capabilities:
+- Create license/key.
+- Set product/plan or feature entitlements.
+- Set expiry and activation limits.
+- Bind, unbind, or transfer devices under policy.
+- Suspend, revoke, restore, or renew a license.
+- View activation history and last validation.
+- Generate offline signed license artifacts.
+- View client version and activation failures.
+- Search/filter/export license records subject to permissions.
+
+Customer capabilities, if enabled:
+- View own license status and expiry.
+- View bound device information.
+- Submit an activation request or import an offline license.
+- Request a device transfer according to policy.
+
+All operations require backend RBAC, audit events, and tenant/owner isolation.
+
+## 5. Client/server protocol and security
+
+Design a versioned, documented first-party protocol:
+- Explicit API versioning.
+- TLS for online communication.
+- Request authentication and replay protection.
+- Signed activation responses.
+- Strict schema validation and size limits.
+- Rate limiting and abuse monitoring.
+- Idempotent activation operations.
+- Safe error codes that do not leak secrets.
+- No permanent private key or master secret in the TIPA.
+- No secrets in logs, crash reports, or Git.
+- Secure storage using platform-supported protected storage where available.
+- Server-side authorization for every privileged operation.
+
+Do not use, imitate, or reverse-engineer private XXTouch endpoints. Do not bypass Apple security controls, code-signing, entitlements, activation locks, MDM, or account protections. Only implement functionality supported by documented and authorized platform/device interfaces.
+
+## 6. Device functionality and compatibility
+
+The phrase “full device functionality” means the full set of features that can be legitimately and technically supported on the verified target environments; it does not mean unrestricted access to every iOS subsystem.
+
+For every proposed device feature, record:
+- Feature description.
+- Supported iOS versions and device types.
+- Required installation environment (standard iOS, TrollStore, jailbreak, or a separately installed authorized helper).
+- Framework/API/entitlement or device-side component.
+- Permission and user-consent requirements.
+- Known limitations.
+- Test evidence.
+
+Maintain separate compatibility profiles for:
+- Standard iOS/TrollStore-capable installation, where applicable.
+- Jailbreak environments and exact jailbreak types/versions.
+- Jailbreak plus TrollStore, if present.
+
+Do not assume that TIPA installation grants jailbreak privileges. Do not assume that TrollStore and jailbreak expose the same capabilities. Do not infer APIs, ports, commands, entitlements, or device support. If a feature requires a privileged helper, specify how it is installed, authenticated, updated, and removed safely.
+
+## 7. Relationship to the existing web platform
+
+Keep the existing project modules:
+- Admin and Customer roles.
+- Account Management (UID, Password, Cookie, Token).
+- Device Management and assignment.
+- Live Screen only where the actual device integration supports it.
+- Audit history and security.
+- Green Professional UI and Vietnamese/English support.
+
+Add a dedicated **Activator / License Management** module to the Admin Dashboard.
+
+The iOS TIPA Client is a separate client application that communicates with the owner-managed backend. Do not treat the web Dashboard itself as the TIPA client.
+
+Keep customer data isolation and device assignment enforcement. License ownership and device-control authorization are distinct permissions; a valid license alone must not grant access to another customer's device or Account data.
+
+## 8. Delivery phases
+
+Add these phases to the existing staged workflow:
+
+- **TIPA Phase A – Feasibility Audit:** identify packaging toolchain, supported iOS/jailbreak/TrollStore combinations, real device capabilities, legal/documented APIs, and test devices.
+- **TIPA Phase B – Client Skeleton:** app lifecycle, UI shell, secure configuration, diagnostics, and versioned API client; no unsupported device controls.
+- **TIPA Phase C – Activator Backend:** license database, online activation, signed responses, admin controls, audit trail, rate limits.
+- **TIPA Phase D – Offline Activation:** asymmetric signing, public-key verification in client, export/import workflow, expiry and key rotation.
+- **TIPA Phase E – Device Features:** implement only features verified in the capability matrix, one at a time.
+- **TIPA Phase F – Release Hardening:** compatibility tests, security review, upgrade/revocation behavior, offline limitations, and rollback.
+
+The existing web platform phases remain applicable. Sequence and dependencies must be explained in the implementation plan.
+
+## 9. Acceptance criteria
+
+- TIPA client is original project code and builds reproducibly using a verified toolchain.
+- Client connects only to the configured owner-managed Activator endpoint.
+- Online activation succeeds only for valid licenses and authorized device bindings.
+- Expired, revoked, suspended, malformed, replayed, and over-limit activations are rejected.
+- Offline activation validates an asymmetric signature without embedding a private key in the client.
+- Tampered offline license payloads are rejected.
+- Offline expiry and delayed revocation limitations are explicit.
+- Key rotation is tested.
+- Admin license operations are permission-checked and audited.
+- Customer cannot inspect or modify another customer's license or device binding.
+- Each device feature has evidence of support on its declared environment.
+- Unsupported features are clearly disabled/reported, never simulated.
+- No XXTouch private protocol, copied code, unauthorized bypass, or guessed API is used.
+
+## 10. Precedence over earlier TIPA package-manager text
+
+Where earlier text in this document describes a TIPA Package Library, uploading third-party TIPA files, or bulk-installing TIPA packages to devices, interpret that as optional secondary administration only. The primary TIPA objective is now the original iOS TIPA Client plus the owner-managed online/offline Activator described in this addendum. Do not implement the old package manager as a substitute for the client product.
