@@ -705,3 +705,20 @@ Never show a control that has no implemented and verified backend/device capabil
 The earlier TIPA Package Library and bulk installer is secondary/optional. Do not make it the main TIPA product UI. Retain only if separately justified as an Admin distribution tool; keep it distinct from Activator and from the actual iOS TIPA Client.
 
 All UI must remain bilingual, responsive, accessible, and backed by real data. No mock license statuses, fake activations, fake telemetry, fake install progress, or placeholder actions.
+
+
+---
+
+# DEPLOYMENT UI OVERRIDE – LAN-FIRST ACTIVATOR
+
+The initial product UI and workflows must assume a private LAN deployment.
+
+- Admin settings must show the configured LAN Activator address and connection status.
+- TIPA client activation screen must support a configurable LAN server address/hostname and clearly show whether the server is reachable.
+- Distinguish “Server unreachable on LAN” from “License invalid”, “Expired”, “Revoked”, and “Offline license”.
+- Do not display public-domain setup, internet-access onboarding, tunnel setup, router port-forwarding, or public hosting controls in the initial release.
+- Do not hardcode a guessed IP address, hostname, or port in screenshots, prompts, seed data, or code.
+- Show the actual configured endpoint only to authorized administrators; mask sensitive configuration where appropriate.
+- Offline activation must remain available when the client cannot reach the LAN Activator.
+- Preserve a future migration path to a domain/HTTPS endpoint through configuration, but do not expose or enable that deployment mode until explicitly approved.
+- Never present a simulated LAN connection or fake activation status.
