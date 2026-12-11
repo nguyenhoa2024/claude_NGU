@@ -14,6 +14,8 @@ export const PERMISSIONS = [
   'account_secrets.reveal', 'account_secrets.copy', 'account_secrets.export',
   'import_export.import', 'import_export.export',
   'packages.view', 'packages.upload', 'packages.delete',
+  'licenses.view', 'licenses.create', 'licenses.update', 'licenses.revoke',
+  'licenses.issue_offline', 'licenses.manage_keys', 'licenses.export',
   'logs.view_activity', 'logs.view_audit',
   'settings.view', 'settings.update',
   'system.backup', 'system.restore', 'system.monitor',
@@ -30,6 +32,10 @@ const adminPerms: Permission[] = [
   'account_secrets.reveal', 'account_secrets.copy', 'account_secrets.export',
   'import_export.import', 'import_export.export',
   'packages.view', 'packages.upload', 'packages.delete',
+  // Licenses: admin manages licenses but NOT the signing keys (key rotation
+  // is a root operation reserved for super_admin).
+  'licenses.view', 'licenses.create', 'licenses.update', 'licenses.revoke',
+  'licenses.issue_offline', 'licenses.export',
   'logs.view_activity', 'logs.view_audit',
   'settings.view', 'settings.update',
   'system.monitor',

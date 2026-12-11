@@ -18,6 +18,7 @@ import dashboardRoutes from './modules/dashboard/dashboard.routes';
 import auditRoutes from './modules/audit/audit.routes';
 import settingsRoutes from './modules/settings/settings.routes';
 import packageRoutes from './modules/packages/packages.routes';
+import activatorRoutes from './modules/activator/activator.routes';
 
 export function createApp() {
   const app = express();
@@ -69,6 +70,7 @@ export function createApp() {
   app.use('/api/audit', auditRoutes);
   app.use('/api/settings', settingsRoutes);
   app.use('/api/packages', packageRoutes);
+  app.use('/api/activator', activatorRoutes);
 
   app.use('/api', notFound);
 

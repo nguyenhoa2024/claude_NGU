@@ -232,3 +232,78 @@ unblock only once the user supplies a verified TrollStore (or equivalent) instal
   rows cleaned up afterward (0 packages, empty store).
 
 **Rollback**: revert the files above, `DROP TABLE packages;`, remove `backend/packages_store/`.
+
+---
+
+## Patch — Activator / License Management (TIPA Phase C + D, server-side)
+
+**Date:** 2026-12-12 · **Priority gate:** Security > Data Integrity > Stability > Performance > UI ·
+**Scope decision (owner-approved):** Admin-only first (no customer self-service portal yet); signing
+scheme **RSA-2048 / RSASSA-PSS (PS256, SHA-256)**.
+
+### Capability audit — what is BUILT vs BLOCKED
+
+The spec splits the TIPA product into an **iOS client app** (Phases A/B/E) and the **owner-managed
+Activator backend** (Phases C/D). Only the backend is implementable + verifiable in this environment.
+
+| Capability | Status |
+|---|---|
+| License DB + lifecycle (create/suspend/revoke/restore/renew) | ✅ BUILT |
+| Online activation endpoint (device binding, replay protection, short-lived signed entitlement) | ✅ BUILT |
+| Periodic re-validation (server authoritative) | ✅ BUILT |
+| Offline signed license issuance (RSA-2048/PS256, private key encrypted at rest) | ✅ BUILT |
+| Public-key verification + tamper rejection + key rotation (kid) | ✅ BUILT |
+| Admin RBAC + audit + activation history/failures + CSV export | ✅ BUILT |
+| **iOS TIPA client application itself** (app bundle, on-device secure storage, device features) | 🚫 **BLOCKED — NOT VERIFIED** (needs iOS toolchain + verified device; no-fake-controls rule) |
+| **On-device install of the client** | 🚫 **BLOCKED** (same verified-installer gap as the Package Manager) |
+
+The Activator page shows an honest banner stating the iOS client is out of scope/BLOCKED, while the
+online endpoints and signed offline licenses here are tested and ready for a real client to connect.
+
+### Built (real data, Admin-only, LAN-first on existing port 8000)
+
+- **DB** migration `0005_activator.sql` — `activator_keys` (RSA keypairs; **private key AES-256-GCM
+  encrypted**, partial-unique index enforces one active key), `licenses` (license_key UNIQUE, product,
+  plan, features jsonb, status enum active/suspended/revoked, owner tenant, max_activations, expiry,
+  policy_version, revoke reason), `license_activations` (opaque device_binding_id, unique per license,
+  nonce, counts), `activation_events` (queryable history + failures).
+- **Crypto** `backend/src/modules/activator/activator.crypto.ts` — RSA-2048/PS256 keygen, encrypted-at-rest
+  private key (never leaves server / never in git), compact JWS-like signed tokens
+  (`b64url(header).b64url(payload).b64url(sig)`, `kid` in header), verify-by-kid (old keys still verify
+  after rotation), Crockford-base32 license-key generator (~100-bit entropy, no ambiguous chars).
+- **Routes** `backend/src/modules/activator/activator.routes.ts`:
+  - **Public (rate-limited, no session):** `GET /pubkey`, `POST /activate`, `POST /validate`. License key
+    is the client credential; nonce+timestamp replay protection (±300s skew); explicit denials
+    `invalid_license / suspended / revoked / expired / over_limit / replay / stale_timestamp / not_bound`;
+    server is always authoritative.
+  - **Admin (session + RBAC + audit):** list/search/filter, create, detail (bindings+events), update,
+    suspend/restore/revoke/renew, device unbind/transfer, **offline license issue** (downloadable signed
+    artifact carrying a revocation-limitation notice), **verify** tool (signature + live-status
+    cross-check), activation events, CSV export, signing-key list + **rotate**.
+- **RBAC** new perms `licenses.view/create/update/revoke/issue_offline/export` (admin + super_admin);
+  `licenses.manage_keys` (key rotation) **reserved for super_admin** — a root-operation boundary.
+  Customers have none (403 verified).
+- **Frontend** `pages/Activator.tsx` (Admin nav "Activator / License"): license table + status badges,
+  signing-keys card (copy public key, rotate), create modal, detail modal (fields + devices with unbind +
+  activation history), lifecycle actions, renew, offline-license issue with browser download, and a
+  paste-to-verify tool. i18n vi/en. Out-of-scope banner for the iOS client.
+
+### Tests
+
+- Backend unit `20/20` (16 prior + 4 new license-key format/uniqueness).
+- **Live integration `37/37`** against the running server, including: admin login; `/pubkey` returns the
+  active key and **never leaks private material**; create license; activate device → entitlement whose
+  signature **independently verifies against the published public key**, with correct claims + PS256+kid
+  header; **tampered entitlement fails verification**; replay nonce → denied; stale timestamp → denied;
+  over-activation-limit → denied; invalid key → generic denial; validate (revalidation); suspend → activate
+  denied, restore; offline license issued + signature verifies + bound-to-device + offline flag + notice;
+  admin verify **rejects tampered** token and accepts genuine artifact with live-status; revoke → validate
+  denied + offline token still signature-valid but `liveStatus=revoked`, `verdict=invalid` (documented
+  offline limitation proven); expired license → denied; **key rotation** (new active, old retired, and an
+  artifact signed by the OLD key still verifies by kid); list/export/events; **no private key material in
+  any admin response**; **customer 403** on list, create, and key rotate.
+- Cleanup verified afterward: 0 licenses / 0 activations / 0 events / 0 test users; signing keys reset so
+  production starts with one fresh auto-generated active key.
+
+**Rollback**: revert the files above, `DROP TABLE activation_events, license_activations, licenses,
+activator_keys; DROP TYPE license_status;`, remove the `licenses.*` perms and the `/activator` route.

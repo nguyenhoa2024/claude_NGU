@@ -45,6 +45,68 @@ export interface Package {
   createdAt: string;
 }
 
+export type LicenseStatus = 'active' | 'suspended' | 'revoked';
+export type LicenseEffectiveStatus = LicenseStatus | 'expired';
+
+export interface License {
+  id: string;
+  licenseKey: string;
+  product: string;
+  plan: string;
+  features: string[];
+  status: LicenseStatus;
+  effectiveStatus: LicenseEffectiveStatus;
+  ownerUserId: string | null;
+  ownerName?: string;
+  maxActivations: number;
+  activeBindings?: number;
+  policyVersion: number;
+  issuedAt: string;
+  expiresAt: string | null;
+  note: string;
+  revokedAt: string | null;
+  revokeReason: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LicenseActivation {
+  id: string;
+  deviceBindingId: string;
+  deviceName: string;
+  clientVersion: string;
+  status: 'active' | 'unbound';
+  activationCount: number;
+  firstActivatedAt: string;
+  lastValidatedAt: string;
+  unboundAt: string | null;
+}
+
+export interface ActivationEvent {
+  licenseId?: string | null;
+  deviceBindingId: string;
+  event: string;
+  result: 'success' | 'denied';
+  reason: string;
+  clientVersion: string;
+  ip: string | null;
+  createdAt: string;
+}
+
+export interface LicenseDetail {
+  license: License;
+  activations: LicenseActivation[];
+  events: ActivationEvent[];
+}
+
+export interface SigningKey {
+  kid: string;
+  algo: string;
+  publicKeyPem: string;
+  status: 'active' | 'retired';
+  createdAt: string;
+}
+
 export interface Device {
   id: string;
   deviceUid: string;
