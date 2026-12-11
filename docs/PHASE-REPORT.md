@@ -140,3 +140,45 @@ A real device was made available (192.168.6.35) and the protocol was verified li
 Remaining optional: mDNS (vs current subnet scan), multi-stream load test, `pm2 startup` (needs sudo).
 
 **Priority:** Security > Data Integrity > Stability > Performance > UI.
+
+---
+
+## Patch — Account Manager nine-field model (2026-12-11)
+
+Scope-limited patch per `prompts/PATCH_ACCOUNT_MANAGER_NINE_FIELDS.md`. Workflow followed:
+audit → owner approval (status kept as existing enum) → implement → test.
+
+**Schema (additive, backward-compatible)** — `backend/migrations/0003_accounts_nine_fields.sql`:
+added `mail TEXT` (non-secret), `passmail_enc TEXT` (AES-256-GCM, sensitive), `geo TEXT` (non-secret).
+Existing rows unaffected. Rollback = `DROP COLUMN` the three (documented in the migration).
+
+**9 fields** (import/export order): `UID | PASS | COOKIE | TOKEN | MAIL | PASSMAIL | GEO | Ghi Chú | Trạng Thái`.
+Sensitive (masked/reveal/encrypted): PASS, COOKIE, TOKEN, PASSMAIL. Status kept to the existing
+enum `active/inactive/error`; imported values are normalized (empty→active, synonyms like
+`Pending`→inactive, unknown→rejected with a safe per-line reason).
+
+**Files changed**
+- `backend/src/modules/accounts/accounts.parse.ts` — rewritten: exactly-9-field parser, per-line
+  validation (missing/extra fields, inner `|`, email format, status), error messages never contain
+  PASS/COOKIE/TOKEN/PASSMAIL values.
+- `backend/src/modules/accounts/accounts.routes.ts` — create/update/list/reveal/import(preview+commit)/
+  export extended to 9 fields; reveal now serves `passmail`; export (masked & full) emits 9 columns.
+- `backend/src/modules/accounts/accounts.parse.test.ts` — rewritten for 9-field (12 cases incl. secret-
+  redaction + status mapping).
+- `backend/package.json` — `test` script fixed to actually discover nested `*.test.ts` (was missing the
+  parse suite because the shell glob only matched one directory level).
+- Frontend: `lib/types.ts` (Account += mail, geo, hasPassmail), `i18n/strings.ts` (button renamed
+  "Thêm 1 Account"→"Thêm Account", 9-field hints, new field labels), `pages/Accounts.tsx` (the Add
+  button opens a multi-line 9-field paste modal; table shows all 9 columns with per-field copy, reveal
+  for sensitive fields, per-row View/Edit modal + delete-with-confirm).
+
+**API/compat**: no endpoint removed or renamed. Request/response shapes are additive. The bulk import
+**text format** intentionally changed from 4 to 9 fields (the point of the patch). Old DB data still
+lists and reveals correctly (new columns default to '' / NULL).
+
+**Tests**: backend unit `16/16` (4 crypto + 12 parse). Live integration `12/12` against the running
+server: preview counts (valid/invalid/dup), commit (inserted/skipped/failed), list returns mail/geo/
+hasPassmail, passmail reveal decrypts, `Pending`→inactive mapping, full export has 9 fields. Test data
+cleaned up afterward (0 rows left). RBAC/tenant isolation unchanged (reused existing guards).
+
+**Rollback**: revert the files above and run the migration's documented `DROP COLUMN` statements.

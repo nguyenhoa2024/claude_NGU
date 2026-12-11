@@ -24,11 +24,14 @@ function publicRow(r: any) {
     ownerUserId: r.owner_user_id,
     ownerUsername: r.owner_username ?? undefined,
     uid: r.uid,
+    mail: r.mail ?? '',
+    geo: r.geo ?? '',
     note: r.note,
     status: r.status,
     hasPassword: !!r.password_enc,
     hasCookie: !!r.cookie_enc,
     hasToken: !!r.token_enc,
+    hasPassmail: !!r.passmail_enc,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     deletedAt: r.deleted_at ?? null,
@@ -91,6 +94,9 @@ const createSchema = z.object({
   password: z.string().max(4096).optional().default(''),
   cookie: z.string().max(16384).optional().default(''),
   token: z.string().max(16384).optional().default(''),
+  mail: z.string().max(320).optional().default(''),
+  passmail: z.string().max(4096).optional().default(''),
+  geo: z.string().max(128).optional().default(''),
   note: z.string().max(2000).optional().default(''),
   status: z.enum(['active', 'inactive', 'error']).optional().default('active'),
 });
@@ -104,14 +110,17 @@ router.post('/', requirePermission('accounts.create'), async (req: Request, res:
     const dup = await query('SELECT 1 FROM accounts WHERE owner_user_id = $1 AND uid = $2 AND deleted_at IS NULL', [ownerId, d.uid]);
     if (dup.rowCount > 0) throw err.conflict('An account with this UID already exists', 'duplicate_uid');
     const { rows } = await query<any>(
-      `INSERT INTO accounts(owner_user_id, uid, password_enc, cookie_enc, token_enc, note, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      `INSERT INTO accounts(owner_user_id, uid, password_enc, cookie_enc, token_enc, mail, passmail_enc, geo, note, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
       [
         ownerId,
         d.uid,
         d.password ? encryptSecret(d.password) : null,
         d.cookie ? encryptSecret(d.cookie) : null,
         d.token ? encryptSecret(d.token) : null,
+        d.mail,
+        d.passmail ? encryptSecret(d.passmail) : null,
+        d.geo,
         d.note,
         d.status,
       ]
@@ -143,6 +152,9 @@ const updateSchema = z.object({
   password: z.string().max(4096).optional(),
   cookie: z.string().max(16384).optional(),
   token: z.string().max(16384).optional(),
+  mail: z.string().max(320).optional(),
+  passmail: z.string().max(4096).optional(),
+  geo: z.string().max(128).optional(),
   note: z.string().max(2000).optional(),
   status: z.enum(['active', 'inactive', 'error']).optional(),
 });
@@ -167,6 +179,9 @@ router.put('/:id', requirePermission('accounts.update'), async (req: Request, re
     if (d.password !== undefined) push('password_enc', d.password ? encryptSecret(d.password) : null);
     if (d.cookie !== undefined) push('cookie_enc', d.cookie ? encryptSecret(d.cookie) : null);
     if (d.token !== undefined) push('token_enc', d.token ? encryptSecret(d.token) : null);
+    if (d.mail !== undefined) push('mail', d.mail);
+    if (d.passmail !== undefined) push('passmail_enc', d.passmail ? encryptSecret(d.passmail) : null);
+    if (d.geo !== undefined) push('geo', d.geo);
     if (d.note !== undefined) push('note', d.note);
     if (d.status !== undefined) push('status', d.status);
     if (sets.length === 0) return res.json(publicRow(existing));
@@ -185,7 +200,7 @@ router.put('/:id', requirePermission('accounts.update'), async (req: Request, re
 router.get('/:id/secret/:field', requirePermission('account_secrets.reveal'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const field = req.params.field;
-    const map: Record<string, string> = { password: 'password_enc', cookie: 'cookie_enc', token: 'token_enc' };
+    const map: Record<string, string> = { password: 'password_enc', cookie: 'cookie_enc', token: 'token_enc', passmail: 'passmail_enc' };
     const col = map[field];
     if (!col) throw err.badRequest('Unknown secret field');
     const existing = await getOwnedAccount(req, req.params.id);
@@ -292,11 +307,16 @@ router.post('/import/commit', requirePermission('import_export.import'), async (
         if (found.rowCount && found.rowCount > 0) {
           if (duplicatePolicy === 'update') {
             await client.query(
-              `UPDATE accounts SET password_enc=$1, cookie_enc=$2, token_enc=$3, updated_at=now() WHERE id=$4`,
+              `UPDATE accounts SET password_enc=$1, cookie_enc=$2, token_enc=$3, mail=$4, passmail_enc=$5, geo=$6, note=$7, status=$8, updated_at=now() WHERE id=$9`,
               [
                 line.password ? encryptSecret(line.password) : null,
                 line.cookie ? encryptSecret(line.cookie) : null,
                 line.token ? encryptSecret(line.token) : null,
+                line.mail,
+                line.passmail ? encryptSecret(line.passmail) : null,
+                line.geo,
+                line.note,
+                line.status,
                 found.rows[0].id,
               ]
             );
@@ -307,14 +327,19 @@ router.post('/import/commit', requirePermission('import_export.import'), async (
           continue;
         }
         await client.query(
-          `INSERT INTO accounts(owner_user_id, uid, password_enc, cookie_enc, token_enc)
-           VALUES ($1,$2,$3,$4,$5)`,
+          `INSERT INTO accounts(owner_user_id, uid, password_enc, cookie_enc, token_enc, mail, passmail_enc, geo, note, status)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
           [
             ownerId,
             line.uid,
             line.password ? encryptSecret(line.password) : null,
             line.cookie ? encryptSecret(line.cookie) : null,
             line.token ? encryptSecret(line.token) : null,
+            line.mail,
+            line.passmail ? encryptSecret(line.passmail) : null,
+            line.geo,
+            line.note,
+            line.status,
           ]
         );
         inserted++; perLine.push({ lineNo: line.lineNo, uid: line.uid, outcome: 'inserted' });
@@ -344,13 +369,33 @@ router.get('/export', requirePermission('import_export.export'), async (req: Req
       const { hasPermission } = await import('../auth/permissions');
       if (!hasPermission(req.user!.role, 'account_secrets.export')) throw err.forbidden('Missing permission: account_secrets.export');
       await auditReq(req, { category: 'audit', action: 'account.export.full', resourceType: 'account', metadata: { count: rows.length } });
-      const lines = rows.map((r) => [r.uid, r.password_enc ? decryptSecret(r.password_enc) : '', r.cookie_enc ? decryptSecret(r.cookie_enc) : '', r.token_enc ? decryptSecret(r.token_enc) : ''].join('|'));
+      const lines = rows.map((r) => [
+        r.uid,
+        r.password_enc ? decryptSecret(r.password_enc) : '',
+        r.cookie_enc ? decryptSecret(r.cookie_enc) : '',
+        r.token_enc ? decryptSecret(r.token_enc) : '',
+        r.mail ?? '',
+        r.passmail_enc ? decryptSecret(r.passmail_enc) : '',
+        r.geo ?? '',
+        r.note ?? '',
+        r.status,
+      ].join('|'));
       res.setHeader('Content-Type', 'text/plain; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="accounts_full.txt"');
       return res.send(lines.join('\n'));
     }
     await auditReq(req, { category: 'audit', action: 'account.export.masked', resourceType: 'account', metadata: { count: rows.length } });
-    const lines = rows.map((r) => [r.uid, r.password_enc ? '***' : '', r.cookie_enc ? '***' : '', r.token_enc ? '***' : ''].join('|'));
+    const lines = rows.map((r) => [
+      r.uid,
+      r.password_enc ? '***' : '',
+      r.cookie_enc ? '***' : '',
+      r.token_enc ? '***' : '',
+      r.mail ?? '',
+      r.passmail_enc ? '***' : '',
+      r.geo ?? '',
+      r.note ?? '',
+      r.status,
+    ].join('|'));
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="accounts_masked.txt"');
     res.send(lines.join('\n'));

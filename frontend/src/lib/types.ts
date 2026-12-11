@@ -13,11 +13,14 @@ export interface Account {
   ownerUserId: string;
   ownerUsername?: string;
   uid: string;
+  mail: string;
+  geo: string;
   note: string;
   status: 'active' | 'inactive' | 'error';
   hasPassword: boolean;
   hasCookie: boolean;
   hasToken: boolean;
+  hasPassmail: boolean;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
