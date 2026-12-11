@@ -752,3 +752,60 @@ Before implementing or building any UI:
 - Produce a page/menu/role/action matrix and list all unresolved design decisions.
 - Do not implement or build the UI until the owner approves the Pre-Build Readiness Report.
 - Never use mock production data or inert controls to make a screen appear complete.
+
+
+---
+
+# ACCOUNT MANAGER UI PATCH – “THÊM ACCOUNT” BULK ENTRY
+
+Apply this UI patch to the existing Account Manager without redesigning unrelated pages.
+
+## 1. Add Account button
+- Rename **“Thêm 1 Account”** to **“Thêm Account”** everywhere it appears in the Account Manager.
+- On click, open a modal or dedicated entry panel containing:
+  - Title: “Thêm Account”.
+  - Helper text: “Mỗi dòng là một Account. Các trường cách nhau bằng dấu |”.
+  - Large multiline paste area.
+  - Format hint: `UID|PASS|COOKIE|TOKEN|MAIL|PASSMAIL|GEO|Ghi Chu|Trạng Thái`.
+  - Cancel and Submit/Import buttons.
+- Do not show a fake preview or claim success before the server responds.
+
+## 2. Import result
+After submission, show server-returned results:
+- Total rows.
+- Imported successfully.
+- Duplicate/skipped.
+- Failed rows, with line number and safe error reason.
+- Never show secret values in errors or result summaries.
+
+## 3. Account table/card
+Show these exact column labels:
+`UID | PASS | COOKIE | TOKEN | MAIL | PASSMAIL | GEO | Ghi Chú | Trạng Thái`
+
+- UID is the primary identifier.
+- Mask PASS, COOKIE, TOKEN, and PASSMAIL by default.
+- Keep long values from expanding or breaking the table; use truncation with a deliberate detail/reveal interaction.
+- Responsive behavior: desktop uses a table; narrow screens use readable Account cards or horizontal scrolling without hiding actions.
+
+## 4. Per-Account action buttons
+Each Account row/card has its own action area, scoped to that Account:
+- View/Edit.
+- Copy UID.
+- Copy PASS.
+- Copy COOKIE.
+- Copy TOKEN.
+- Copy MAIL.
+- Copy PASSMAIL.
+- Copy GEO.
+- Copy Ghi Chú.
+- Copy Trạng Thái.
+- Delete (with confirmation).
+
+Only render actions supported by the actual API and current user's permissions. Every button must work; never display inert controls. Copy actions copy only the chosen field. Do not add a bulk “copy all credentials” action unless the owner separately approves it.
+
+## 5. Role and privacy behavior
+- Admin sees records according to existing Admin permissions.
+- Customer sees only their own Accounts.
+- Sensitive values are masked by default.
+- Reveal/copy actions require authorization and must not leak values into logs, analytics, URLs, or error notifications.
+- No mock Account rows or fabricated statuses.
