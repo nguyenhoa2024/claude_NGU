@@ -583,3 +583,71 @@ Do not bypass or disable third-party license checks, authentication, code-signin
 
 ## Audit-only boundary
 No source modifications, patching, rebuilding, re-signing, package installation, service restart, or device changes during this audit. Deliver evidence, redacted inventory, compatibility matrix, and a proposed minimal-change plan. Wait for explicit approval before implementation.
+
+
+---
+
+# FINAL PRE-BUILD READINESS GATE – REQUIRED BEFORE ANY BUILD
+
+This is a mandatory gate, not an optional checklist. The agent must not start building, packaging, signing, installing, migrating, or modifying project code until all required reading and audit steps are complete and the owner explicitly approves the report.
+
+## A. Read all authoritative prompts
+Read each file fully from the latest Git `main` revision; do not rely on summaries or previous chat context:
+- `prompts/IPHONE_CONTROL_ACCOUNT_MANAGER_V2.md`
+- `prompts/UI_GREEN_PROFESSIONAL_V2.md`
+- `prompts/PRE_BUILD_AUDIT_CHECKLIST.md`
+
+Record the commit SHA and verify there are no uncommitted local prompt changes. Resolve contradictory or obsolete instructions by documenting them; do not silently guess.
+
+## B. Audit actual repository and environment
+- Inventory tracked files, source modules, configuration, scripts, dependencies, test suites, and current Git status.
+- Identify what exists versus what is only described in prompts.
+- Check for stale package-manager assumptions that conflict with the original TIPA client + owner Activator product direction.
+- Verify the actual Ubuntu project host and LAN deployment facts without changing them.
+- Audit `192.168.5.248` through authorized SSH in read-only mode only, if credentials and connectivity are available.
+- Keep the SSH target separate from the Ubuntu Activator host unless evidence proves they are the same machine.
+
+## C. Requirements traceability
+Create a matrix with columns:
+- Requirement / source prompt.
+- Existing implementation (file/module or NOT IMPLEMENTED).
+- Dependency/API evidence.
+- Security/privacy implications.
+- Test or acceptance criterion.
+- Status: PASS / FAIL / NOT VERIFIED.
+- Blocker / owner decision.
+
+Cover at minimum: TIPA client, packaging/signing, device feature matrix, Activator API, online activation, offline signed license, Admin license UI, Customer license view, Account Manager, Device Manager, Live Screen, RBAC/tenant isolation, LAN-only deployment, SSH integration feasibility, update/rollback, logs/monitoring, backups/recovery.
+
+## D. Cross-prompt and architecture review
+Check:
+- No conflict between product scope, UI, audit, and deployment constraints.
+- No undocumented XXTouch private API/protocol dependency.
+- No claim that changing a server URL alone is sufficient without evidence.
+- No unsupported device capability, invented port, endpoint, identifier, or signing workflow.
+- No secrets or production keys in source, prompts, Git, logs, or chat.
+- No fake UI states, mock production data, placeholder actions, or false success paths.
+- No unnecessary architecture complexity or unapproved public-internet exposure.
+
+## E. Mandatory readiness report
+Deliver:
+1. Executive readiness decision: READY FOR OWNER REVIEW / NOT READY.
+2. Prompt and Git revision verification.
+3. Repository/source inventory.
+4. SSH target audit findings (or NOT VERIFIED with reason).
+5. Ubuntu LAN Activator findings.
+6. TIPA build/signing/packaging feasibility.
+7. Device feature compatibility matrix.
+8. Online and offline activation security review.
+9. UI/menu/role/action traceability.
+10. Defects, contradictions, risks, blockers, and owner decisions.
+11. Prioritized implementation plan and test plan.
+12. Exact commands/actions proposed for the next phase, without executing them.
+
+Every item must have evidence. Mark unsupported assumptions NOT VERIFIED. Do not conceal blockers or convert unknowns into PASS.
+
+## F. Stop condition
+If any critical item is FAIL or NOT VERIFIED, report NOT READY and stop. Even if all items pass, stop after presenting the report and wait for the owner's explicit approval before starting implementation/build.
+
+## G. Audit-only safety boundary
+Before approval, permitted actions are limited to reading prompts/source/configuration, Git status/log inspection, static analysis, safe read-only diagnostics, and test planning. Prohibited actions include source edits, dependency installation, database migrations, service restarts, firewall/network changes, package build/sign/install, device modification, signing, and changes to `192.168.5.248`.
