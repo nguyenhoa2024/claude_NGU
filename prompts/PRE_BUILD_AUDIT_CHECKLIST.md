@@ -651,3 +651,53 @@ If any critical item is FAIL or NOT VERIFIED, report NOT READY and stop. Even if
 
 ## G. Audit-only safety boundary
 Before approval, permitted actions are limited to reading prompts/source/configuration, Git status/log inspection, static analysis, safe read-only diagnostics, and test planning. Prohibited actions include source edits, dependency installation, database migrations, service restarts, firewall/network changes, package build/sign/install, device modification, signing, and changes to `192.168.5.248`.
+
+
+---
+
+# ACCOUNT MANAGER PATCH AUDIT – NINE-FIELD BULK IMPORT
+
+Before implementing the Account Manager patch, inspect the current Account UI, server routes, database schema/migrations, validation, role checks, logs, and automated tests.
+
+Verify:
+- Existing “Thêm 1 Account” label and all locations where it appears.
+- Existing single/bulk import behavior and compatibility requirements.
+- Whether the server already supports bulk Account ingestion; identify the actual route and request/response schema from source.
+- Current Account field schema and mapping for UID, PASS, COOKIE, TOKEN, MAIL, PASSMAIL, GEO, Ghi Chú, Trạng Thái.
+- Existing duplicate UID policy and transaction/idempotency behavior.
+- Existing per-Account actions and which field-level read/copy operations are authorized.
+- Customer ownership isolation and Admin RBAC enforcement on every server endpoint.
+- Secret masking, encryption at rest, TLS in transit, and log redaction for PASS, COOKIE, TOKEN, PASSMAIL.
+- Database backup and rollback requirements if schema changes are needed.
+
+Expected input contract:
+- One Account per non-empty line.
+- Exactly nine pipe-separated fields in this order:
+  `UID|PASS|COOKIE|TOKEN|MAIL|PASSMAIL|GEO|Ghi Chu|Trạng Thái`
+- Server-side parsing and validation are authoritative.
+- Malformed lines must report line number and safe reason without returning secrets.
+- Literal pipe handling must be explicit; reject ambiguous values until an escaping convention is implemented.
+
+Audit the proposed UI:
+- “Thêm 1 Account” becomes “Thêm Account”.
+- Bulk paste modal/panel has clear format hint and server-backed result summary.
+- Account list displays the nine exact labels.
+- Per-Account buttons are scoped to the selected row and field.
+- Copy controls copy only one authorized field.
+- Delete requires confirmation and audit event.
+- Desktop table and mobile card/scroll behavior preserve access to all fields and actions.
+
+Required test cases:
+- Valid single row and multiple rows.
+- Blank lines and whitespace handling.
+- Too few/many fields.
+- Duplicate UID behavior.
+- Empty/invalid required fields and length limits.
+- Literal pipe in a field.
+- Partial batch failures and retry/idempotency.
+- Customer attempting to access another customer's Account.
+- Unauthorized reveal/copy/delete.
+- Secret masking and log redaction.
+- Existing Account records and APIs remain compatible.
+
+Do not implement until this audit is complete and the owner approves the patch plan. Do not modify unrelated modules.
