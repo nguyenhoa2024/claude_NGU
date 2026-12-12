@@ -1,6 +1,4 @@
 import { spawnSync } from 'child_process';
-import { createHash } from 'crypto';
-import fs from 'fs';
 
 /**
  * Inspect a .tipa (an IPA-style zip) and extract REAL metadata from
@@ -71,11 +69,4 @@ export function inspectTipa(filePath: string): TipaMeta {
   } catch {
     return { ok: false, error: 'inspector_failed' };
   }
-}
-
-/** Streamed SHA-256 + byte size of a file on disk. */
-export function hashFile(filePath: string): { sha256: string; size: number } {
-  const buf = fs.readFileSync(filePath);
-  const sha256 = createHash('sha256').update(buf).digest('hex');
-  return { sha256, size: buf.length };
 }

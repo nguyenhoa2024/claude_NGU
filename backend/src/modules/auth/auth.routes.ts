@@ -28,15 +28,30 @@ const loginSchema = z.object({
 const MAX_FAILED = 5;
 const LOCK_MINUTES = 15;
 
-function setSessionCookie(res: Response, token: string) {
+function setSessionCookie(res: Response, token: string, ttlHours: number) {
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',
     secure: env.isTls, // auto-enabled when the server runs over HTTPS
     signed: true,
-    maxAge: env.sessionTtlHours * 3600 * 1000,
+    maxAge: ttlHours * 3600 * 1000,
     path: '/',
   });
+}
+
+/** Effective session lifetime: the admin-configured Settings value if present and
+ *  sane (1..168h), else the env default. Keeps the Settings control honest rather
+ *  than inert. */
+async function effectiveSessionTtlHours(): Promise<number> {
+  try {
+    const { rows } = await query<any>(`SELECT value FROM app_settings WHERE key = 'sessionTimeoutHours'`);
+    if (rows[0] != null) {
+      const raw = rows[0].value;
+      const v = typeof raw === 'number' ? raw : parseInt(String(raw), 10);
+      if (Number.isFinite(v) && v >= 1 && v <= 168) return v;
+    }
+  } catch { /* fall back to env default */ }
+  return env.sessionTtlHours;
 }
 
 router.post('/login', loginLimiter, async (req: Request, res: Response, next: NextFunction) => {
@@ -95,13 +110,14 @@ router.post('/login', loginLimiter, async (req: Request, res: Response, next: Ne
     );
 
     const token = randomToken(32);
-    const expiresAt = new Date(Date.now() + env.sessionTtlHours * 3600 * 1000);
+    const ttlHours = await effectiveSessionTtlHours();
+    const expiresAt = new Date(Date.now() + ttlHours * 3600 * 1000);
     await query(
       `INSERT INTO user_sessions(user_id, token_hash, ip, user_agent, expires_at)
        VALUES ($1,$2,$3,$4,$5)`,
       [user.id, hashToken(token), req.ip, (req.headers['user-agent'] || '').slice(0, 300), expiresAt]
     );
-    setSessionCookie(res, token);
+    setSessionCookie(res, token, ttlHours);
     await audit({ category: 'security', action: 'login.success', actorUserId: user.id, actorUsername: username, result: 'success', ip: req.ip });
 
     res.json({

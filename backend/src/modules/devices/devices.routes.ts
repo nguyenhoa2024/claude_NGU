@@ -12,6 +12,7 @@ const DEVICE_STREAM_PORT = parseInt(process.env.DEVICE_STREAM_PORT ?? '46960', 1
 import { isStaff } from '../auth/permissions';
 import { getAdapter } from './xxtouch.adapter';
 import { fetchDeviceInfo } from './xxtouch.client';
+import { isPrivateLanIPv4, isPrivateSubnetPrefix } from '../../utils/net';
 
 const router = Router();
 router.use(requireAuth);
@@ -87,7 +88,10 @@ router.post('/discover', requirePermission('devices.register'), async (req: Requ
   try {
     const port = Math.min(65535, Math.max(1, parseInt(String(req.body?.port ?? '46952'), 10) || 46952));
     let prefix = String(req.body?.subnet ?? '').trim().replace(/\.$/, '');
-    if (!/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.test(prefix)) {
+    if (prefix) {
+      // SSRF guard: only scan private LAN /24 ranges (never public / loopback / link-local).
+      if (!isPrivateSubnetPrefix(prefix)) throw err.badRequest('subnet must be a private LAN /24 prefix like "192.168.6"', 'bad_subnet');
+    } else {
       const d = defaultSubnetPrefix();
       if (!d) throw err.badRequest('Provide a subnet prefix like "192.168.6"');
       prefix = d;
@@ -241,6 +245,8 @@ router.post('/', requirePermission('devices.register'), async (req: Request, res
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) throw err.badRequest(parsed.error.issues[0]?.message ?? 'Invalid device');
     const d = parsed.data;
+    // SSRF guard: the server later issues requests to this IP (connect/snapshot/stream/control).
+    if (d.ipLan && !isPrivateLanIPv4(d.ipLan)) throw err.badRequest('ipLan must be a private LAN IPv4 (10/8, 172.16/12, 192.168/16)', 'bad_ip');
     const dup = await query('SELECT 1 FROM devices WHERE device_uid = $1', [d.deviceUid]);
     if (dup.rowCount > 0) throw err.conflict('Device UID already registered', 'duplicate_device');
     const { rows } = await query<any>(
@@ -268,6 +274,8 @@ router.put('/:id', requirePermission('devices.update'), async (req: Request, res
     const parsed = updateSchema.safeParse(req.body);
     if (!parsed.success) throw err.badRequest('Invalid update');
     const d = parsed.data;
+    // SSRF guard: reject non-private target IPs (null/'' clears the field and is allowed).
+    if (d.ipLan != null && d.ipLan !== '' && !isPrivateLanIPv4(d.ipLan)) throw err.badRequest('ipLan must be a private LAN IPv4 (10/8, 172.16/12, 192.168/16)', 'bad_ip');
     const sets: string[] = [];
     const params: any[] = [];
     const push = (c: string, v: any) => { params.push(v); sets.push(`${c} = $${params.length}`); };

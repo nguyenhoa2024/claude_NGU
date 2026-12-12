@@ -46,7 +46,16 @@ async function seedSuperAdmin() {
     log.info('seed skipped: users already exist');
     return;
   }
-  const hash = await bcrypt.hash(env.seedAdmin.password, 12);
+  // Refuse to create the first Super Admin with the known in-source default password.
+  // The operator must set an explicit, non-trivial SEED_ADMIN_PASSWORD before first seed.
+  const provided = process.env.SEED_ADMIN_PASSWORD ?? '';
+  if (provided.trim() === '') {
+    throw new Error('Refusing to seed Super Admin with a default password. Set SEED_ADMIN_PASSWORD (min 12 chars) in .env before the first migrate.');
+  }
+  if (provided.length < 12) {
+    throw new Error('SEED_ADMIN_PASSWORD must be at least 12 characters.');
+  }
+  const hash = await bcrypt.hash(provided, 12);
   await query(
     `INSERT INTO users(username, display_name, role, status, password_hash)
      VALUES ($1, $2, 'super_admin', 'active', $3)`,

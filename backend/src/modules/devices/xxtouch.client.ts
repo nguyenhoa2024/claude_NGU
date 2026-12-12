@@ -29,11 +29,17 @@ export interface DeviceLiveInfo {
   raw?: Record<string, unknown>;
 }
 
+// Cap how much a single device response may buffer. A device is untrusted on the
+// wire: without this, a malicious/malfunctioning endpoint could stream unbounded
+// bytes within the timeout and OOM the server. 32 MiB comfortably covers a
+// high-res PNG snapshot while bounding memory.
+const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+
 export function req(
   target: XxTarget,
   path: string,
   timeoutMs: number,
-  opts?: { method?: string; body?: string | Buffer; contentType?: string }
+  opts?: { method?: string; body?: string | Buffer; contentType?: string; maxBytes?: number }
 ): Promise<{ status: number; body: Buffer; contentType: string }> {
   return new Promise((resolve, reject) => {
     const headers: Record<string, string> = {};
@@ -41,11 +47,17 @@ export function req(
       headers['Content-Length'] = String(Buffer.byteLength(opts.body));
       if (opts.contentType) headers['Content-Type'] = opts.contentType;
     }
+    const maxBytes = opts?.maxBytes ?? MAX_RESPONSE_BYTES;
     const r = http.request(
       { host: target.ip, port: target.port, path, method: opts?.method ?? 'GET', timeout: timeoutMs, headers },
       (res) => {
         const chunks: Buffer[] = [];
-        res.on('data', (c) => chunks.push(c as Buffer));
+        let total = 0;
+        res.on('data', (c) => {
+          total += (c as Buffer).length;
+          if (total > maxBytes) { r.destroy(new Error('device response too large')); return; }
+          chunks.push(c as Buffer);
+        });
         res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks), contentType: String(res.headers['content-type'] ?? '') }));
       }
     );

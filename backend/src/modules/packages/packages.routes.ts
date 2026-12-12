@@ -1,4 +1,4 @@
-import express, { Router, Request, Response, NextFunction } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
@@ -7,7 +7,11 @@ import { query } from '../../db/pool';
 import { err } from '../../utils/http';
 import { requireAuth, requirePermission } from '../../middleware/auth';
 import { auditReq } from '../audit/audit.service';
-import { inspectTipa, hashFile } from './tipa.inspect';
+import { inspectTipa } from './tipa.inspect';
+
+// Hard cap on a single package upload. Enforced while streaming so a client can
+// never buffer unbounded bytes into memory.
+const MAX_UPLOAD_BYTES = 400 * 1024 * 1024;
 
 const router = Router();
 router.use(requireAuth);
@@ -81,26 +85,41 @@ router.get('/:id', requirePermission('packages.view'), async (req: Request, res:
   } catch (e) { next(e); }
 });
 
-// ---------- Upload (raw body; no multipart dependency) ----------
+// ---------- Upload (raw body streamed to disk; no multipart dependency) ----------
 // Client sends the file bytes as the request body with:
 //   Content-Type: application/octet-stream
 //   ?filename=<original name>&sha256=<optional expected checksum>
+// The body is streamed straight to a temp file while the SHA-256 and size are
+// computed incrementally — nothing is buffered whole in memory, and the size cap
+// is enforced mid-stream.
 router.post(
   '/',
   requirePermission('packages.upload'),
-  express.raw({ type: () => true, limit: '400mb' }),
   async (req: Request, res: Response, next: NextFunction) => {
     let tmpPath = '';
     try {
-      const body = req.body as Buffer;
-      if (!Buffer.isBuffer(body) || body.length === 0) throw err.badRequest('Empty upload');
       const filename = String(req.query.filename ?? 'package.tipa').slice(0, 256);
       const expectedSha = String(req.query.sha256 ?? '').trim().toLowerCase();
 
       tmpPath = path.join(TMP, `up_${crypto.randomUUID()}`);
-      fs.writeFileSync(tmpPath, body);
+      const { sha256, size } = await new Promise<{ sha256: string; size: number }>((resolve, reject) => {
+        const hash = crypto.createHash('sha256');
+        const ws = fs.createWriteStream(tmpPath);
+        let total = 0;
+        let failed = false;
+        const bail = (e: unknown) => { if (!failed) { failed = true; ws.destroy(); req.destroy(); reject(e); } };
+        req.on('data', (c: Buffer) => {
+          total += c.length;
+          if (total > MAX_UPLOAD_BYTES) { bail(err.badRequest('Upload exceeds the 400 MB limit', 'too_large')); return; }
+          hash.update(c);
+        });
+        req.on('error', bail);
+        ws.on('error', bail);
+        ws.on('finish', () => { if (!failed) resolve({ sha256: hash.digest('hex'), size: total }); });
+        req.pipe(ws);
+      });
 
-      const { sha256, size } = hashFile(tmpPath);
+      if (size === 0) throw err.badRequest('Empty upload');
       if (expectedSha && expectedSha !== sha256) {
         throw err.unprocessable('Checksum mismatch — upload corrupted', 'checksum_mismatch');
       }

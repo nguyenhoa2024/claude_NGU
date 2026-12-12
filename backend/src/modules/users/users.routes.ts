@@ -103,6 +103,14 @@ router.put('/:id', requirePermission('users.update'), async (req: Request, res: 
     if (target.id !== req.user!.id && RANK[target.role as Role] > RANK[req.user!.role]) throw err.forbidden('Cannot modify a higher-ranked user');
     const d = parsed.data;
 
+    // Account-takeover guard: resetting another user's password, or changing their
+    // role, requires STRICTLY outranking them. This blocks a peer (same-rank) admin
+    // from hijacking another admin — or a super admin from silently seizing a peer.
+    if (target.id !== req.user!.id && (d.password !== undefined || d.role !== undefined)
+        && RANK[target.role as Role] >= RANK[req.user!.role]) {
+      throw err.forbidden('Cannot reset the password or change the role of a peer or higher-ranked user');
+    }
+
     if (d.role && RANK[d.role] > RANK[req.user!.role]) throw err.forbidden('Cannot assign a role above your own');
     // Prevent demoting the last super admin
     if (d.role && target.role === 'super_admin' && d.role !== 'super_admin') {
