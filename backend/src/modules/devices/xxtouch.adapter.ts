@@ -1,4 +1,4 @@
-import { XxTarget, DeviceLiveInfo, fetchDeviceInfo, fetchSnapshot, control } from './xxtouch.client';
+import { XxTarget, DeviceLiveInfo, fetchDeviceInfo, fetchSnapshot, control, req } from './xxtouch.client';
 
 /**
  * XXTouch / XXTLanControl adapter.
@@ -72,6 +72,63 @@ export class TouchSpriteAdapter implements DeviceAdapter {
   inputText(t: XxTarget, text: string) { return control.text(t, text); }
 }
 
+/**
+ * Adapter for the project's OWN on-device daemon (device-daemon/, `devicecontrold`),
+ * which serves everything on a single LAN port (default 46960):
+ *   GET  /snapshot  JPEG      GET /stream  MJPEG
+ *   POST /tap /swipe /key     IOKit HID injection (~ms latency, no per-tap Lua)
+ *
+ * Control is sent straight to the daemon; coordinates go as native pixels and the
+ * daemon normalizes them. `inputText` is NOT built on the daemon yet, so it reports
+ * unsupported rather than faking it. This adapter is OFF by default: set
+ * DEVICE_ADAPTER=daemon to use it, and only after the HID capability matrix in
+ * device-daemon/README.md is verified on the target device.
+ */
+const DAEMON_PORT = parseInt(process.env.DEVICE_DAEMON_PORT ?? process.env.DEVICE_STREAM_PORT ?? '46960', 10) || 46960;
+
+export class DeviceControlDaemonAdapter implements DeviceAdapter {
+  private port(t: XxTarget): XxTarget { return { ip: t.ip, port: DAEMON_PORT }; }
+  info(): AdapterInfo {
+    return {
+      name: 'devicecontrold',
+      verified: false,
+      note: `Project's own LAN daemon on port ${DAEMON_PORT} (snapshot + MJPEG stream + HID tap/swipe/key). Enabled via DEVICE_ADAPTER=daemon; verify the HID capability matrix on the target device before trusting control.`,
+      capabilities: {
+        discovery: false,
+        status: true,
+        screenshot: true,
+        stream: true,
+        touch: true,
+        keyboard: false, // text input not implemented on the daemon yet
+        buttons: true,
+      },
+    };
+  }
+  async getStatus(t: XxTarget): Promise<DeviceLiveInfo> {
+    try {
+      const res = await req(this.port(t), '/', 3000);
+      return { online: res.status === 200 };
+    } catch { return { online: false }; }
+  }
+  async screenshot(t: XxTarget): Promise<Buffer | null> {
+    try {
+      const res = await req(this.port(t), '/snapshot', 8000);
+      if (res.status !== 200 || !res.contentType.includes('image')) return null;
+      return res.body;
+    } catch { return null; }
+  }
+  private async post(t: XxTarget, path: string, bodyObj: unknown): Promise<boolean> {
+    const res = await req(this.port(t), path, 5000, { method: 'POST', contentType: 'application/json', body: JSON.stringify(bodyObj) });
+    return res.status === 200;
+  }
+  tap(t: XxTarget, x: number, y: number) { return this.post(t, '/tap', { x: Math.round(x), y: Math.round(y) }); }
+  swipe(t: XxTarget, x1: number, y1: number, x2: number, y2: number) {
+    return this.post(t, '/swipe', { x1: Math.round(x1), y1: Math.round(y1), x2: Math.round(x2), y2: Math.round(y2) });
+  }
+  key(t: XxTarget, key: string) { return this.post(t, '/key', { key }); }
+  async inputText(): Promise<boolean> { throw new NotImplemented('keyboard'); }
+}
+
 /** Fallback when no integration is configured. */
 export class NullAdapter implements DeviceAdapter {
   info(): AdapterInfo {
@@ -90,7 +147,16 @@ export class NullAdapter implements DeviceAdapter {
   async inputText(): Promise<boolean> { throw new NotImplemented('keyboard'); }
 }
 
-let current: DeviceAdapter = new TouchSpriteAdapter();
+/** Pick the active adapter from DEVICE_ADAPTER (default: xxtouch, the verified one). */
+function selectAdapter(): DeviceAdapter {
+  switch ((process.env.DEVICE_ADAPTER ?? 'xxtouch').toLowerCase()) {
+    case 'daemon': return new DeviceControlDaemonAdapter();
+    case 'none': return new NullAdapter();
+    default: return new TouchSpriteAdapter();
+  }
+}
+
+let current: DeviceAdapter = selectAdapter();
 
 export function getAdapter(): DeviceAdapter {
   return current;

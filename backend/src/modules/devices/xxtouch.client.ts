@@ -29,7 +29,7 @@ export interface DeviceLiveInfo {
   raw?: Record<string, unknown>;
 }
 
-function req(
+export function req(
   target: XxTarget,
   path: string,
   timeoutMs: number,

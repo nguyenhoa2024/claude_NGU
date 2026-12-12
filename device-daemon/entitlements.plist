@@ -2,10 +2,15 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- Mốc 1 chỉ cần chạy như một system daemon + mở socket. Các entitlement cho
-       capture màn hình / tiêm HID sẽ thêm ở Mốc 2–4, và PHẢI xác minh theo đúng
-       iOS/jailbreak đích (xem docs/TIPA-BUILD-GUIDE.md, mục B.5 ma trận năng lực). -->
+  <!-- Chạy như system daemon + mở socket. Các entitlement capture/HID dưới đây là
+       MẪU và PHẢI xác minh theo đúng iOS/jailbreak đích (xem docs/TIPA-BUILD-GUIDE.md,
+       mục B.5 ma trận năng lực). Thiếu/sai entitlement -> dispatch HID bị kernel chặn,
+       daemon trả 503 inject_failed (KHÔNG giả lập thành công). -->
   <key>platform-application</key><true/>
   <key>com.apple.private.security.no-container</key><true/>
+  <!-- Mốc 4: cho phép tạo/dispatch sự kiện HID (tiêm chạm/phím). Tên key tuỳ iOS;
+       xác minh bằng dump trên máy đích — ví dụ phổ biến: -->
+  <key>com.apple.hid.manager.user-access-device</key><true/>
+  <key>com.apple.private.hid.client.event-dispatch</key><true/>
 </dict>
 </plist>

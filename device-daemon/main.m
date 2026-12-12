@@ -1,15 +1,23 @@
-// device-daemon — Mốc 2
+// device-daemon — Mốc 4
 //
 // HTTP server socket thuần:
-//   GET /          -> {"ok":true,...} (health)
-//   GET /snapshot  -> image/jpeg (ảnh màn hình; 503 nếu capture thất bại)
+//   GET  /          -> {"ok":true,...} (health)
+//   GET  /snapshot  -> image/jpeg (ảnh màn hình; 503 nếu capture thất bại)
+//   GET  /stream    -> multipart/x-mixed-replace (MJPEG ~15fps)
+//   POST /tap       -> {"x":N,"y":N}                      tiêm chạm (HID)
+//   POST /swipe     -> {"x1":N,"y1":N,"x2":N,"y2":N,"ms":N} tiêm vuốt (HID)
+//   POST /key       -> {"key":"HOMEBUTTON|LOCK|VOLUME_UP|VOLUME_DOWN|MUTE|POWER"}
 //
-// Capture nằm ở Screen.m (private framework iOS). Mốc 3 sẽ thêm WS stream;
-// Mốc 4 thêm tiêm chạm. KHÔNG port-forward cổng 46960 ra WAN.
+// Capture ở Screen.m; tiêm HID ở Touch.m (đều private framework iOS).
+// KHÔNG port-forward cổng 46960 ra WAN — chỉ LAN được phép.
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE   // strcasestr trên Linux (host smoke-test); Darwin không cần
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <signal.h>
 #include <time.h>
@@ -19,9 +27,13 @@
 
 // Cài đặt ở Screen.m. Trả 0 nếu thành công; *out là JPEG malloc (caller free).
 int dc_capture_jpeg(unsigned char **out, size_t *outlen, int maxWidth);
+// Cài đặt ở Touch.m (Mốc 4). Trả 0 nếu gửi được sự kiện HID; <0 nếu lỗi.
+int dc_touch_tap(double x, double y);
+int dc_touch_swipe(double x1, double y1, double x2, double y2, int durationMs);
+int dc_key(const char *name);
 
 #define PORT 46960
-#define DC_VERSION "0.3.0"
+#define DC_VERSION "0.4.0"
 #define STREAM_MAX_WIDTH 480      // hạ phân giải để mượt (Mốc 3)
 #define STREAM_FRAME_US 66000     // ~15 fps
 
@@ -86,6 +98,62 @@ static void get_path(const char *req, char *out, size_t outsz) {
     if (q) *q = '\0';
 }
 
+// Trích method: "POST /tap HTTP/1.1" -> "POST"
+static void get_method(const char *req, char *out, size_t outsz) {
+    out[0] = '\0';
+    const char *sp = strchr(req, ' ');
+    if (!sp) return;
+    size_t len = (size_t)(sp - req);
+    if (len >= outsz) len = outsz - 1;
+    memcpy(out, req, len);
+    out[len] = '\0';
+}
+
+// Con trỏ tới body (sau "\r\n\r\n"); NULL nếu chưa có.
+static const char *body_ptr(const char *req) {
+    const char *p = strstr(req, "\r\n\r\n");
+    return p ? p + 4 : NULL;
+}
+
+// Lấy số theo khoá JSON: json_num(body,"x",&v). Trả 0 nếu thấy.
+static int json_num(const char *body, const char *key, double *out) {
+    if (!body) return -1;
+    char pat[48];
+    snprintf(pat, sizeof pat, "\"%s\"", key);
+    const char *p = strstr(body, pat);
+    if (!p) return -1;
+    p = strchr(p + strlen(pat), ':');
+    if (!p) return -1;
+    p++;
+    char *end = NULL;
+    double v = strtod(p, &end);
+    if (end == p) return -1;
+    *out = v;
+    return 0;
+}
+
+// Lấy chuỗi theo khoá JSON: json_str(body,"key",buf,sz). Trả 0 nếu thấy.
+static int json_str(const char *body, const char *key, char *out, size_t outsz) {
+    out[0] = '\0';
+    if (!body) return -1;
+    char pat[48];
+    snprintf(pat, sizeof pat, "\"%s\"", key);
+    const char *p = strstr(body, pat);
+    if (!p) return -1;
+    p = strchr(p + strlen(pat), ':');
+    if (!p) return -1;
+    p = strchr(p, '"');
+    if (!p) return -1;
+    p++;
+    const char *e = strchr(p, '"');
+    if (!e) return -1;
+    size_t len = (size_t)(e - p);
+    if (len >= outsz) len = outsz - 1;
+    memcpy(out, p, len);
+    out[len] = '\0';
+    return 0;
+}
+
 // Mốc 3: đẩy khung JPEG liên tục dạng multipart/x-mixed-replace (MJPEG).
 // Trình duyệt render thẳng bằng <img src="/stream">. Dừng khi client ngắt.
 static void stream_mjpeg(int fd) {
@@ -118,14 +186,69 @@ static void stream_mjpeg(int fd) {
     }
 }
 
-static void handle_client(int fd) {
-    char buf[2048];
-    ssize_t n = recv(fd, buf, sizeof(buf) - 1, 0);
-    if (n <= 0) return;
-    buf[n] = '\0';
+// Phản hồi JSON ngắn cho các route điều khiển.
+static void reply_ok(int fd) {
+    send_text(fd, "200 OK", "application/json", "{\"ok\":true}");
+}
+static void reply_err(int fd, const char *status, const char *code) {
+    char body[128];
+    snprintf(body, sizeof body, "{\"ok\":false,\"error\":\"%s\"}", code);
+    send_text(fd, status, "application/json", body);
+}
 
-    char path[256];
+static void handle_client(int fd) {
+    char buf[4096];
+    size_t total = 0;
+    // Đọc tới khi có đủ header (và body nếu Content-Length), trong giới hạn buffer.
+    for (;;) {
+        ssize_t n = recv(fd, buf + total, sizeof(buf) - 1 - total, 0);
+        if (n <= 0) break;
+        total += (size_t)n;
+        buf[total] = '\0';
+        const char *hdr_end = strstr(buf, "\r\n\r\n");
+        if (hdr_end) {
+            const char *cl = strcasestr(buf, "content-length:");
+            size_t want = cl ? (size_t)strtol(cl + 15, NULL, 10) : 0;
+            size_t have = total - (size_t)((hdr_end + 4) - buf);
+            if (have >= want) break;        // đã đủ body
+        }
+        if (total >= sizeof(buf) - 1) break; // tránh tràn
+    }
+    if (total == 0) return;
+
+    char method[8], path[256];
+    get_method(buf, method, sizeof method);
     get_path(buf, path, sizeof path);
+    const char *body = body_ptr(buf);
+
+    // ---- POST: điều khiển (tiêm HID, Mốc 4) ----
+    if (strcmp(method, "POST") == 0) {
+        if (strcmp(path, "/tap") == 0) {
+            double x, y;
+            if (json_num(body, "x", &x) != 0 || json_num(body, "y", &y) != 0) { reply_err(fd, "400 Bad Request", "bad_body"); return; }
+            if (dc_touch_tap(x, y) == 0) reply_ok(fd); else reply_err(fd, "503 Service Unavailable", "inject_failed");
+            return;
+        }
+        if (strcmp(path, "/swipe") == 0) {
+            double x1, y1, x2, y2, ms = 200;
+            if (json_num(body, "x1", &x1) != 0 || json_num(body, "y1", &y1) != 0 ||
+                json_num(body, "x2", &x2) != 0 || json_num(body, "y2", &y2) != 0) { reply_err(fd, "400 Bad Request", "bad_body"); return; }
+            json_num(body, "ms", &ms);
+            if (dc_touch_swipe(x1, y1, x2, y2, (int)ms) == 0) reply_ok(fd); else reply_err(fd, "503 Service Unavailable", "inject_failed");
+            return;
+        }
+        if (strcmp(path, "/key") == 0) {
+            char key[32];
+            if (json_str(body, "key", key, sizeof key) != 0) { reply_err(fd, "400 Bad Request", "bad_body"); return; }
+            int rc = dc_key(key);
+            if (rc == 0) reply_ok(fd);
+            else if (rc == -2) reply_err(fd, "400 Bad Request", "unsupported_key");
+            else reply_err(fd, "503 Service Unavailable", "inject_failed");
+            return;
+        }
+        reply_err(fd, "404 Not Found", "unknown_route");
+        return;
+    }
 
     if (strcmp(path, "/stream") == 0) {
         stream_mjpeg(fd);
@@ -147,8 +270,8 @@ static void handle_client(int fd) {
     }
 
     send_text(fd, "200 OK", "application/json",
-        "{\"ok\":true,\"service\":\"devicecontrold\",\"stage\":\"milestone-3\","
-        "\"version\":\"" DC_VERSION "\",\"endpoints\":[\"/\",\"/snapshot\",\"/stream\"]}");
+        "{\"ok\":true,\"service\":\"devicecontrold\",\"stage\":\"milestone-4\","
+        "\"version\":\"" DC_VERSION "\",\"endpoints\":[\"/\",\"/snapshot\",\"/stream\",\"/tap\",\"/swipe\",\"/key\"]}");
 }
 
 int main(void) {
@@ -171,7 +294,7 @@ int main(void) {
         return 1;
     }
     if (listen(srv, 16) < 0) { log_line("listen() failed"); return 1; }
-    log_line("listening on 0.0.0.0:46960 (milestone-3: /snapshot + /stream)");
+    log_line("listening on 0.0.0.0:46960 (milestone-4: /snapshot + /stream + tap/swipe/key)");
 
     for (;;) {
         int fd = accept(srv, NULL, NULL);

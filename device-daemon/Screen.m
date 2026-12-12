@@ -29,6 +29,9 @@ static void dc_native_size(size_t *w, size_t *h) {
     if (*w == 0 || *h == 0) { *w = 750; *h = 1334; } // fallback — chỉnh theo máy đích
 }
 
+// Export cho Touch.m (Mốc 4) để chuẩn hoá toạ độ chạm về [0,1].
+void dc_screen_size(size_t *w, size_t *h) { dc_native_size(w, h); }
+
 // Trả 0 nếu thành công; *out = buffer JPEG (malloc, caller tự free), *outlen = độ dài.
 // maxWidth > 0: hạ chiều rộng xuống maxWidth (giữ tỉ lệ) — dùng cho stream mượt ở Mốc 3.
 int dc_capture_jpeg(unsigned char **out, size_t *outlen, int maxWidth) {
