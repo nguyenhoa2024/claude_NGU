@@ -230,9 +230,18 @@ router.get('/:id/live.mjpeg', requirePermission('live_screen.view'), async (req:
         try {
           res.write(`--${boundary}\r\nContent-Type: image/jpeg\r\nContent-Length: ${img.length}\r\n\r\n`);
           res.write(img);
-          res.write('\r\n');
+          const flushed = res.write('\r\n');
+          if (!flushed && !closed) {
+            // Slow client: wait for the socket to drain (or close) before the next
+            // frame, so we never buffer faster than the client can consume.
+            await new Promise<void>((resolve) => {
+              const done = () => { res.off('drain', done); res.off('close', done); resolve(); };
+              res.once('drain', done); res.once('close', done);
+            });
+          }
         } catch { break; } // client went away
       }
+      if (closed) break;
       const elapsed = Date.now() - t0;
       const wait = img ? Math.max(0, MIN_FRAME_MS - elapsed) : 400; // back off when offline
       if (wait) await new Promise((r) => setTimeout(r, wait));

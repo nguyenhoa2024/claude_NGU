@@ -71,7 +71,9 @@ function originAllowed(req: IncomingMessage): boolean {
 }
 
 export function attachRcRelay(server: HttpServer): void {
-  const wss = new WebSocketServer({ noServer: true });
+  // Touch messages are tiny JSON; cap the frame size so an authenticated client
+  // cannot push oversized frames at the device/backend.
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 });
 
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     let pathname: string;

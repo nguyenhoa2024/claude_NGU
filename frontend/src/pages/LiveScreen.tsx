@@ -95,6 +95,7 @@ function ControlOverlay({ device, onClose }: { device: Device; onClose: () => vo
   const toast = useToast();
   const [lease, setLease] = useState<'pending' | 'ok' | 'busy' | 'error'>('pending');
   const [screenErr, setScreenErr] = useState(false);
+  const [srcNonce, setSrcNonce] = useState(0);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const dragging = useRef(false);
@@ -161,6 +162,14 @@ function ControlOverlay({ device, onClose }: { device: Device; onClose: () => vo
   const nextPage = () => swipeNorm(0.82, 0.55, 0.18, 0.55); // swipe left → next home page
   const prevPage = () => swipeNorm(0.18, 0.55, 0.82, 0.55); // swipe right → previous page
 
+  // A transient stream error (device briefly offline, proxy hiccup) should not
+  // blank the screen forever — retry the MJPEG connection after a short delay.
+  useEffect(() => {
+    if (!screenErr) return;
+    const id = window.setTimeout(() => { setSrcNonce((n) => n + 1); setScreenErr(false); }, 2500);
+    return () => window.clearTimeout(id);
+  }, [screenErr]);
+
   // Keyboard: ←/→ flip home-screen pages, Esc closes.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -223,7 +232,7 @@ function ControlOverlay({ device, onClose }: { device: Device; onClose: () => vo
           {/* Live screen (MJPEG) — shown immediately; touch enabled once the lease is held. */}
           {screenErr
             ? <Fallback label={t('live.offline')} />
-            : <img ref={imgRef} src={api.downloadUrl(`/devices/${device.id}/live.mjpeg`)} alt="device screen" draggable={false}
+            : <img ref={imgRef} src={api.downloadUrl(`/devices/${device.id}/live.mjpeg?t=${srcNonce}`)} alt="device screen" draggable={false}
                 onError={() => setScreenErr(true)}
                 onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag}
                 className={`h-full w-full touch-none select-none object-contain ${lease === 'ok' ? 'cursor-crosshair' : ''}`} />}

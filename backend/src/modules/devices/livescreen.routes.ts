@@ -118,8 +118,8 @@ router.post('/:id/tap', requirePermission('live_screen.control'), async (req, re
 router.post('/:id/swipe', requirePermission('live_screen.control'), async (req, res, next) => {
   try {
     const t = await target(req);
-    const { x1, y1, x2, y2 } = req.body ?? {};
-    if ([x1, y1, x2, y2].some((v) => typeof v !== 'number')) throw err.badRequest('x1,y1,x2,y2 required');
+    const x1 = numBody(req.body?.x1), y1 = numBody(req.body?.y1), x2 = numBody(req.body?.x2), y2 = numBody(req.body?.y2);
+    if ([x1, y1, x2, y2].some((v) => isNaN(v))) throw err.badRequest('x1,y1,x2,y2 required finite numbers');
     const ok = await getAdapter().swipe(t, x1, y1, x2, y2);
     await auditReq(req, { category: 'audit', action: 'livescreen.swipe', resourceType: 'device', resourceId: req.params.id });
     res.json({ ok });
