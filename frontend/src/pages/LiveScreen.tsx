@@ -52,7 +52,7 @@ function GridTile({ device, enabled }: { device: Device; enabled: boolean }) {
   const { t } = useI18n();
   const { url, error, loading } = useSnapshot(device.id, 4000, enabled);
   return (
-    <div className="relative bg-slate-900 aspect-[9/16] grid place-items-center overflow-hidden">
+    <div className="relative bg-slate-950 h-40 sm:h-44 xl:h-48 grid place-items-center overflow-hidden">
       {!enabled ? <Fallback compact label={t('live.noStream')} />
         : loading && !url ? <RefreshCw className="h-5 w-5 animate-spin text-slate-400" />
         : error && !url ? <Fallback compact label={t('live.noStream')} />
@@ -62,15 +62,20 @@ function GridTile({ device, enabled }: { device: Device; enabled: boolean }) {
 }
 
 /** Map a pointer event on the <img> to device pixel coordinates (object-contain aware). */
-function toDeviceCoords(img: HTMLImageElement, clientX: number, clientY: number) {
+/** Map pointer coordinates through the visible object-contain image box to device pixels.
+ * Returns null for letterbox/outside-image touches rather than clamping them onto an edge.
+ */
+export function toDeviceCoords(img: HTMLImageElement, clientX: number, clientY: number) {
   const rect = img.getBoundingClientRect();
-  const nW = img.naturalWidth || 1, nH = img.naturalHeight || 1;
+  const nW = img.naturalWidth, nH = img.naturalHeight;
+  if (!nW || !nH || !rect.width || !rect.height) return null;
   const scale = Math.min(rect.width / nW, rect.height / nH);
   const dispW = nW * scale, dispH = nH * scale;
   const offX = (rect.width - dispW) / 2, offY = (rect.height - dispH) / 2;
-  const x = (clientX - rect.left - offX) / scale;
-  const y = (clientY - rect.top - offY) / scale;
-  return { x: Math.max(0, Math.min(nW, x)), y: Math.max(0, Math.min(nH, y)) };
+  const localX = clientX - rect.left - offX;
+  const localY = clientY - rect.top - offY;
+  if (localX < 0 || localY < 0 || localX > dispW || localY > dispH) return null;
+  return { x: localX / scale, y: localY / scale };
 }
 
 function SingleView({ device, streamOn, onBack }: { device: Device; streamOn: boolean; onBack: () => void }) {
@@ -86,7 +91,8 @@ function SingleView({ device, streamOn, onBack }: { device: Device; streamOn: bo
   const mjpeg = streamOn && !streamFailed;
   const { url, error, loading } = useSnapshot(device.id, 900, playing && !mjpeg, nonce);
   const imgRef = useRef<HTMLImageElement | null>(null);
-  const down = useRef<{ x: number; y: number; t: number } | null>(null);
+  const down = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const suppressClick = useRef(false);
   const canControl = can('live_screen.control');
   // Reset the stream/snapshot choice whenever the selected device changes.
   useEffect(() => { setStreamFailed(false); setStreamNonce((n) => n + 1); }, [device.id]);
@@ -106,18 +112,36 @@ function SingleView({ device, streamOn, onBack }: { device: Device; streamOn: bo
   };
 
   const onPointerDown = (e: RPointerEvent<HTMLImageElement>) => {
-    if (!hasLease || !imgRef.current) return;
+    if (!hasLease || !imgRef.current || down.current) return;
     const p = toDeviceCoords(imgRef.current, e.clientX, e.clientY);
-    down.current = { x: p.x, y: p.y, t: Date.now() };
+    if (!p) return;
+    e.preventDefault();
+    down.current = { x: p.x, y: p.y, pointerId: e.pointerId };
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* capture may be unavailable */ }
   };
   const onPointerUp = (e: RPointerEvent<HTMLImageElement>) => {
-    if (!hasLease || !imgRef.current || !down.current) return;
+    const d = down.current;
+    if (!hasLease || !imgRef.current || !d || d.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    down.current = null;
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* already released */ }
     const p = toDeviceCoords(imgRef.current, e.clientX, e.clientY);
-    const d = down.current; down.current = null;
+    if (!p) return;
     const dist = Math.hypot(p.x - d.x, p.y - d.y);
-    if (dist < 12) act(() => api.post(`/live-screen/${device.id}/tap`, { x: Math.round(p.x), y: Math.round(p.y) }));
-    else act(() => api.post(`/live-screen/${device.id}/swipe`, { x1: Math.round(d.x), y1: Math.round(d.y), x2: Math.round(p.x), y2: Math.round(p.y) }));
+    if (dist < 12) {
+      suppressClick.current = true;
+      act(() => api.post(`/live-screen/${device.id}/tap`, { x: Math.round(p.x), y: Math.round(p.y) }));
+      window.setTimeout(() => { suppressClick.current = false; }, 0);
+    } else {
+      act(() => api.post(`/live-screen/${device.id}/swipe`, {
+        x1: Math.round(d.x), y1: Math.round(d.y), x2: Math.round(p.x), y2: Math.round(p.y),
+      }));
+    }
   };
+  const onPointerCancel = (e: RPointerEvent<HTMLImageElement>) => {
+    if (down.current?.pointerId === e.pointerId) down.current = null;
+  };
+
 
   const key = (k: string) => act(() => api.post(`/live-screen/${device.id}/key`, { key: k }));
 
@@ -145,7 +169,9 @@ function SingleView({ device, streamOn, onBack }: { device: Device; streamOn: bo
               ) : loading && !url ? <RefreshCw className="h-8 w-8 animate-spin text-slate-400" />
                 : error && !url ? <Fallback label={t('live.streamUnavailable')} />
                 : <img ref={imgRef} src={url!} alt="device screen" draggable={false}
-                    onPointerDown={onPointerDown} onPointerUp={onPointerUp}
+                    onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}
+                    onClick={(e) => { if (suppressClick.current) { e.preventDefault(); e.stopPropagation(); } }}
+                    style={{ touchAction: 'none', WebkitUserSelect: 'none' }}
                     className={`h-full w-full object-contain select-none ${hasLease ? 'cursor-crosshair' : ''}`} />}
             </div>
             {canControl && (
@@ -182,7 +208,7 @@ export default function LiveScreen() {
   const { t } = useI18n();
   const [view, setView] = useState<'grid' | 'single'>('grid');
   const [selected, setSelected] = useState<Device | null>(null);
-  const [density, setDensity] = useState('3');
+  const [density, setDensity] = useState('auto');
   const [playing, setPlaying] = useState(true);
 
   const { data: adapter } = useQuery<AdapterInfo>({ queryKey: ['adapter'], queryFn: () => api.get('/devices/adapter') });
@@ -203,7 +229,12 @@ export default function LiveScreen() {
             </div>
             <Button variant="outline" size="sm" icon={playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />} onClick={() => setPlaying((p) => !p)} />
             <Select value={density} onChange={(e) => setDensity(e.target.value)}>
-              <option value="2">2×</option><option value="3">3×</option><option value="4">4×</option>
+              <option value="auto">Tự động</option>
+              <option value="2">2 cột</option>
+              <option value="3">3 cột</option>
+              <option value="4">4 cột</option>
+              <option value="5">5 cột</option>
+              <option value="6">6 cột</option>
             </Select>
           </div>
         }
@@ -211,9 +242,9 @@ export default function LiveScreen() {
       {isLoading ? <Spinner /> : !data?.items.length ? (
         <Card><EmptyState title={t('common.empty')} /></Card>
       ) : (
-        <div className={`grid gap-4 ${density === '2' ? 'grid-cols-1 sm:grid-cols-2' : density === '4' ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-2 lg:grid-cols-3'}`}>
+        <div className={`grid items-start gap-3 ${density === '2' ? 'grid-cols-1 sm:grid-cols-2' : density === '3' ? 'grid-cols-2 md:grid-cols-3' : density === '4' ? 'grid-cols-2 md:grid-cols-3 xl:grid-cols-4' : density === '5' ? 'grid-cols-2 md:grid-cols-3 xl:grid-cols-5' : density === '6' ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6'}`}>
           {data.items.map((d) => (
-            <button key={d.id} onClick={() => setSelected(d)} className="text-left surface rounded-xl border hairline shadow-card overflow-hidden hover:ring-2 hover:ring-primary transition">
+            <button key={d.id} onClick={() => setSelected(d)} className="min-w-0 text-left surface rounded-xl border hairline shadow-card overflow-hidden hover:ring-2 hover:ring-primary transition">
               <GridTile device={d} enabled={streamOn && playing && d.status !== 'offline'} />
               <div className="flex items-center justify-between gap-2 px-3 py-2.5">
                 <div className="min-w-0"><p className="truncate text-sm font-medium">{d.name || d.deviceUid}</p><p className="truncate text-xs muted font-mono">{d.deviceUid}</p></div>
