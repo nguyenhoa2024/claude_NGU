@@ -1,4 +1,5 @@
 import { ReactNode, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { NavLink, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import {
@@ -55,6 +56,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
       <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 pb-4">
         {items.map((i) => (
           <NavLink key={i.to} to={i.to} onClick={() => setOpen(false)} className={({ isActive }) => clsx(
+            'relative z-10 cursor-pointer select-none',
             'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
             isActive ? 'bg-primary-light text-primary-800 dark:bg-primary/15 dark:text-green-300' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60'
           )}>
@@ -80,13 +82,26 @@ export function AppLayout({ children }: { children: ReactNode }) {
     <div className="min-h-screen w-full min-w-0">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 surface border-r hairline lg:block">{SidebarInner}</aside>
 
-      {open && (
+      {open && createPortal(
         <>
-          <button className="fixed inset-0 z-40 cursor-default bg-slate-950/50 backdrop-blur-[1px] lg:hidden" onClick={() => setOpen(false)} aria-label="Close navigation overlay" />
-          <aside className="fixed inset-y-0 left-0 z-50 w-[min(18rem,88vw)] surface border-r hairline shadow-2xl lg:hidden" role="dialog" aria-modal="true" aria-label={t('nav.adminArea')}>
+          <button
+            type="button"
+            className="fixed inset-0 cursor-default bg-slate-950/50 backdrop-blur-[1px] lg:hidden"
+            style={{ zIndex: 10000, pointerEvents: 'auto' }}
+            onClick={() => setOpen(false)}
+            aria-label="Close navigation overlay"
+          />
+          <aside
+            className="fixed inset-y-0 left-0 w-[min(18rem,88vw)] surface border-r hairline shadow-2xl lg:hidden"
+            style={{ zIndex: 10001, pointerEvents: 'auto', touchAction: 'pan-y' }}
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('nav.adminArea')}
+          >
             {SidebarInner}
           </aside>
-        </>
+        </>,
+        document.body
       )}
 
       <div className="min-w-0 lg:pl-64">
