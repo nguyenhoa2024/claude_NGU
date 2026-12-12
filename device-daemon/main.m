@@ -21,7 +21,9 @@
 int dc_capture_jpeg(unsigned char **out, size_t *outlen, int maxWidth);
 
 #define PORT 46960
-#define DC_VERSION "0.2.0"
+#define DC_VERSION "0.3.0"
+#define STREAM_MAX_WIDTH 480      // hạ phân giải để mượt (Mốc 3)
+#define STREAM_FRAME_US 66000     // ~15 fps
 
 static void log_line(const char *msg) {
     time_t t = time(NULL);
@@ -84,6 +86,38 @@ static void get_path(const char *req, char *out, size_t outsz) {
     if (q) *q = '\0';
 }
 
+// Mốc 3: đẩy khung JPEG liên tục dạng multipart/x-mixed-replace (MJPEG).
+// Trình duyệt render thẳng bằng <img src="/stream">. Dừng khi client ngắt.
+static void stream_mjpeg(int fd) {
+    static const char *hdr =
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: multipart/x-mixed-replace; boundary=frame\r\n"
+        "Connection: close\r\n"
+        "Cache-Control: no-store\r\n"
+        "Pragma: no-cache\r\n\r\n";
+    if (send_all(fd, hdr, strlen(hdr)) != 0) return;
+
+    int fails = 0;
+    for (;;) {
+        unsigned char *jpg = NULL;
+        size_t jlen = 0;
+        if (dc_capture_jpeg(&jpg, &jlen, STREAM_MAX_WIDTH) == 0 && jpg && jlen > 0) {
+            fails = 0;
+            char part[128];
+            int pn = snprintf(part, sizeof part,
+                "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %zu\r\n\r\n", jlen);
+            if (pn <= 0 || send_all(fd, part, (size_t)pn) != 0) { free(jpg); break; }
+            if (send_all(fd, jpg, jlen) != 0) { free(jpg); break; }
+            if (send_all(fd, "\r\n", 2) != 0) { free(jpg); break; }
+            free(jpg);
+        } else {
+            if (jpg) free(jpg);
+            if (++fails > 30) break;   // ~2s capture lỗi liên tục -> ngừng
+        }
+        usleep(STREAM_FRAME_US);
+    }
+}
+
 static void handle_client(int fd) {
     char buf[2048];
     ssize_t n = recv(fd, buf, sizeof(buf) - 1, 0);
@@ -92,6 +126,11 @@ static void handle_client(int fd) {
 
     char path[256];
     get_path(buf, path, sizeof path);
+
+    if (strcmp(path, "/stream") == 0) {
+        stream_mjpeg(fd);
+        return;
+    }
 
     if (strcmp(path, "/snapshot") == 0) {
         unsigned char *jpg = NULL;
@@ -108,8 +147,8 @@ static void handle_client(int fd) {
     }
 
     send_text(fd, "200 OK", "application/json",
-        "{\"ok\":true,\"service\":\"devicecontrold\",\"stage\":\"milestone-2\","
-        "\"version\":\"" DC_VERSION "\",\"endpoints\":[\"/\",\"/snapshot\"]}");
+        "{\"ok\":true,\"service\":\"devicecontrold\",\"stage\":\"milestone-3\","
+        "\"version\":\"" DC_VERSION "\",\"endpoints\":[\"/\",\"/snapshot\",\"/stream\"]}");
 }
 
 int main(void) {
@@ -132,7 +171,7 @@ int main(void) {
         return 1;
     }
     if (listen(srv, 16) < 0) { log_line("listen() failed"); return 1; }
-    log_line("listening on 0.0.0.0:46960 (milestone-2: /snapshot)");
+    log_line("listening on 0.0.0.0:46960 (milestone-3: /snapshot + /stream)");
 
     for (;;) {
         int fd = accept(srv, NULL, NULL);

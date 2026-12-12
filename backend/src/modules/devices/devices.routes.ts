@@ -1,10 +1,14 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
+import http from 'http';
 import { query } from '../../db/pool';
 import { err } from '../../utils/http';
 import { requireAuth, requirePermission } from '../../middleware/auth';
 import { auditReq } from '../audit/audit.service';
 import os from 'os';
+
+/** Port of our own device-control daemon (MJPEG /stream). LAN-first, configurable. */
+const DEVICE_STREAM_PORT = parseInt(process.env.DEVICE_STREAM_PORT ?? '46960', 10) || 46960;
 import { isStaff } from '../auth/permissions';
 import { getAdapter } from './xxtouch.adapter';
 import { fetchDeviceInfo } from './xxtouch.client';
@@ -149,6 +153,44 @@ router.get('/:id/snapshot', requirePermission('live_screen.view'), async (req: R
     res.setHeader('Content-Type', 'image/png');
     res.setHeader('Cache-Control', 'no-store');
     res.send(png);
+  } catch (e) { next(e); }
+});
+
+/** Relay the device daemon's MJPEG stream to the browser (smooth live view).
+ *  Keeps auth/RBAC/tenant checks centralized; the browser never touches the
+ *  device directly. Falls back cleanly with 502 if the daemon is unreachable
+ *  (e.g. not installed yet) — the UI then uses snapshot polling. */
+router.get('/:id/stream', requirePermission('live_screen.view'), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const dev = await assertDeviceAccess(req, req.params.id);
+    if (!dev.ip_lan) throw err.badRequest('Device has no LAN IP configured', 'no_ip');
+
+    const upstream = http.request(
+      { host: dev.ip_lan, port: DEVICE_STREAM_PORT, path: '/stream', method: 'GET', timeout: 15000 },
+      (up) => {
+        if (up.statusCode !== 200) {
+          up.resume();
+          if (!res.headersSent) res.status(502).json({ error: { code: 'stream_unavailable', message: 'Device stream not available' } });
+          return;
+        }
+        res.status(200);
+        res.setHeader('Content-Type', up.headers['content-type'] || 'multipart/x-mixed-replace; boundary=frame');
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Accel-Buffering', 'no');
+        up.pipe(res);
+        up.on('end', () => { try { res.end(); } catch { /* ignore */ } });
+      }
+    );
+    upstream.on('timeout', () => upstream.destroy(new Error('timeout')));
+    upstream.on('error', () => {
+      if (!res.headersSent) res.status(502).json({ error: { code: 'stream_unavailable', message: 'Device stream not reachable' } });
+      else { try { res.end(); } catch { /* ignore */ } }
+    });
+    // Stop the upstream when the browser disconnects.
+    req.on('close', () => upstream.destroy());
+    res.on('close', () => upstream.destroy());
+    await auditReq(req, { category: 'audit', action: 'livescreen.stream', resourceType: 'device', resourceId: dev.id });
+    upstream.end();
   } catch (e) { next(e); }
 });
 

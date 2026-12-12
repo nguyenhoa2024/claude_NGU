@@ -73,17 +73,23 @@ function toDeviceCoords(img: HTMLImageElement, clientX: number, clientY: number)
   return { x: Math.max(0, Math.min(nW, x)), y: Math.max(0, Math.min(nH, y)) };
 }
 
-function SingleView({ device, onBack }: { device: Device; onBack: () => void }) {
+function SingleView({ device, streamOn, onBack }: { device: Device; streamOn: boolean; onBack: () => void }) {
   const { t } = useI18n();
   const { can } = useAuth();
   const toast = useToast();
   const [playing, setPlaying] = useState(true);
   const [hasLease, setHasLease] = useState(false);
   const [nonce, setNonce] = useState(0);
-  const { url, error, loading } = useSnapshot(device.id, 900, playing, nonce);
+  // Prefer the low-latency MJPEG stream; fall back to snapshot polling if it fails.
+  const [streamFailed, setStreamFailed] = useState(false);
+  const [streamNonce, setStreamNonce] = useState(0);
+  const mjpeg = streamOn && !streamFailed;
+  const { url, error, loading } = useSnapshot(device.id, 900, playing && !mjpeg, nonce);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const down = useRef<{ x: number; y: number; t: number } | null>(null);
   const canControl = can('live_screen.control');
+  // Reset the stream/snapshot choice whenever the selected device changes.
+  useEffect(() => { setStreamFailed(false); setStreamNonce((n) => n + 1); }, [device.id]);
 
   const refreshSoon = () => setTimeout(() => setNonce((n) => n + 1), 350);
 
@@ -121,7 +127,7 @@ function SingleView({ device, onBack }: { device: Device; onBack: () => void }) 
         title={device.name || device.deviceUid}
         action={
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" icon={playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />} onClick={() => setPlaying((p) => !p)} />
+            <Button variant="outline" size="sm" icon={playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />} onClick={() => setPlaying((p) => { if (!p) setStreamNonce((n) => n + 1); return !p; })} />
             <Button variant="outline" icon={<ArrowLeft className="h-4 w-4" />} onClick={async () => { await release(); onBack(); }}>{t('live.grid')}</Button>
           </div>
         }
@@ -130,7 +136,13 @@ function SingleView({ device, onBack }: { device: Device; onBack: () => void }) 
         <Card className="p-4">
           <div className="mx-auto w-full max-w-[360px]">
             <div className="relative rounded-[2rem] border-4 border-slate-800 dark:border-slate-600 bg-slate-900 aspect-[9/16] overflow-hidden grid place-items-center">
-              {loading && !url ? <RefreshCw className="h-8 w-8 animate-spin text-slate-400" />
+              {mjpeg ? (
+                !playing ? <Fallback label={t('live.paused')} />
+                  : <img ref={imgRef} src={api.downloadUrl(`/devices/${device.id}/stream`) + `?t=${streamNonce}`} alt="device screen" draggable={false}
+                      onError={() => setStreamFailed(true)}
+                      onPointerDown={onPointerDown} onPointerUp={onPointerUp}
+                      className={`h-full w-full object-contain select-none ${hasLease ? 'cursor-crosshair' : ''}`} />
+              ) : loading && !url ? <RefreshCw className="h-8 w-8 animate-spin text-slate-400" />
                 : error && !url ? <Fallback label={t('live.streamUnavailable')} />
                 : <img ref={imgRef} src={url!} alt="device screen" draggable={false}
                     onPointerDown={onPointerDown} onPointerUp={onPointerUp}
@@ -177,7 +189,7 @@ export default function LiveScreen() {
   const { data, isLoading } = useQuery<{ items: Device[] }>({ queryKey: ['devices', 'live'], queryFn: () => api.get('/devices'), refetchInterval: 30000 });
   const streamOn = !!adapter?.capabilities?.stream;
 
-  if (selected) return <SingleView device={selected} onBack={() => setSelected(null)} />;
+  if (selected) return <SingleView device={selected} streamOn={streamOn} onBack={() => setSelected(null)} />;
 
   return (
     <div>

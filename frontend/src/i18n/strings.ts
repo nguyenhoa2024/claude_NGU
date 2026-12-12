@@ -127,6 +127,7 @@ export const STRINGS: Record<string, { vi: string; en: string }> = {
   'live.grid': { vi: 'Lưới', en: 'Grid' },
   'live.single': { vi: 'Đơn', en: 'Single' },
   'live.noStream': { vi: 'Chưa có luồng', en: 'No stream' },
+  'live.paused': { vi: 'Đã tạm dừng', en: 'Paused' },
   'live.streamUnavailable': {
     vi: 'Luồng màn hình chưa khả dụng: cần xác minh giao thức XXTLanControl với thiết bị thật.',
     en: 'Live stream unavailable: the XXTLanControl protocol must be verified with a real device first.',
