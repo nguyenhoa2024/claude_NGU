@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Mốc 1 chỉ cần chạy như một system daemon + mở socket. Các entitlement cho
+       capture màn hình / tiêm HID sẽ thêm ở Mốc 2–4, và PHẢI xác minh theo đúng
+       iOS/jailbreak đích (xem docs/TIPA-BUILD-GUIDE.md, mục B.5 ma trận năng lực). -->
+  <key>platform-application</key><true/>
+  <key>com.apple.private.security.no-container</key><true/>
+</dict>
+</plist>
