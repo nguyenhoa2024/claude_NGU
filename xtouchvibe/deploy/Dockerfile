@@ -12,6 +12,6 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY --from=build /app/dist ./dist
-COPY backend/migrations ./backend/migrations
+COPY backend/migrations ./dist/backend/migrations
 EXPOSE 8180
 CMD ["node", "dist/backend/src/server.js"]
