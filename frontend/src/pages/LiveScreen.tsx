@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, PointerEvent as RPointerEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { LayoutGrid, Square, MonitorOff, ArrowLeft, RefreshCw, Play, Pause, Home, Lock, Volume2, Volume1, Hand } from 'lucide-react';
+import { LayoutGrid, Square, MonitorOff, ArrowLeft, RefreshCw, Play, Pause, Home, Lock, Volume2, Volume1 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { Device, AdapterInfo } from '../lib/types';
 import { Card, Button, Select, Spinner, EmptyState, useToast } from '../components/ui';
@@ -78,7 +78,7 @@ function SingleView({ device, streamOn, onBack }: { device: Device; streamOn: bo
   const { can } = useAuth();
   const toast = useToast();
   const [playing, setPlaying] = useState(true);
-  const [hasLease, setHasLease] = useState(false);
+  const hasLease = can('live_screen.control');
   const [nonce, setNonce] = useState(0);
   // Prefer the low-latency MJPEG stream; fall back to snapshot polling if it fails.
   const [streamFailed, setStreamFailed] = useState(false);
@@ -93,15 +93,8 @@ function SingleView({ device, streamOn, onBack }: { device: Device; streamOn: bo
 
   const refreshSoon = () => setTimeout(() => setNonce((n) => n + 1), 350);
 
-  const acquire = async () => {
-    try { await api.post(`/live-screen/${device.id}/lease`); setHasLease(true); toast.push('success', t('live.takeControl') + ' ✓'); }
-    catch (e) { toast.push('error', e instanceof ApiError ? e.message : t('common.error')); }
-  };
-  const release = async () => { try { await api.del(`/live-screen/${device.id}/lease`); } catch {} setHasLease(false); };
-  useEffect(() => () => { if (hasLease) api.del(`/live-screen/${device.id}/lease`).catch(() => {}); }, [hasLease, device.id]);
-
   const act = async (fn: () => Promise<any>) => {
-    if (!hasLease) { toast.push('info', t('live.takeControl')); return; }
+    if (!canControl) { toast.push('error', t('common.error')); return; }
     try { await fn(); refreshSoon(); } catch (e) { toast.push('error', e instanceof ApiError ? e.message : t('common.error')); }
   };
 
@@ -128,7 +121,7 @@ function SingleView({ device, streamOn, onBack }: { device: Device; streamOn: bo
         action={
           <div className="flex gap-2">
             <Button variant="outline" size="sm" icon={playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />} onClick={() => setPlaying((p) => { if (!p) setStreamNonce((n) => n + 1); return !p; })} />
-            <Button variant="outline" icon={<ArrowLeft className="h-4 w-4" />} onClick={async () => { await release(); onBack(); }}>{t('live.grid')}</Button>
+            <Button variant="outline" icon={<ArrowLeft className="h-4 w-4" />} onClick={onBack}>{t('live.grid')}</Button>
           </div>
         }
       />
@@ -150,14 +143,11 @@ function SingleView({ device, streamOn, onBack }: { device: Device; streamOn: bo
             </div>
             {canControl && (
               <div className="mt-3 flex items-center justify-center gap-2">
-                {!hasLease
-                  ? <Button icon={<Hand className="h-4 w-4" />} onClick={acquire}>{t('live.takeControl')}</Button>
-                  : <>
+                {<>
                       <Button variant="outline" size="sm" icon={<Home className="h-4 w-4" />} onClick={() => key('HOMEBUTTON')}>Home</Button>
                       <Button variant="outline" size="sm" icon={<Lock className="h-4 w-4" />} onClick={() => key('LOCK')} />
                       <Button variant="outline" size="sm" icon={<Volume2 className="h-4 w-4" />} onClick={() => key('VOLUME_UP')} />
                       <Button variant="outline" size="sm" icon={<Volume1 className="h-4 w-4" />} onClick={() => key('VOLUME_DOWN')} />
-                      <Button variant="ghost" size="sm" onClick={release}>{t('live.release')}</Button>
                     </>}
               </div>
             )}
