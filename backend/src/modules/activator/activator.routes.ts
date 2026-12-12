@@ -20,7 +20,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { query } from '../../db/pool';
+import { query, withTransaction } from '../../db/pool';
 import { err } from '../../utils/http';
 import { requireAuth, requirePermission } from '../../middleware/auth';
 import { auditReq } from '../audit/audit.service';
@@ -143,57 +143,74 @@ router.post('/activate', activateLimiter, async (req: Request, res: Response, ne
       throw err.unprocessable('Request timestamp outside allowed window', 'stale_timestamp');
     }
 
-    const { rows } = await query<any>(`SELECT * FROM licenses WHERE license_key=$1`, [licenseKey]);
-    const lic = rows[0];
-    if (!lic) {
+    // The limit check and the binding write MUST be atomic: without a lock, two
+    // concurrent activations of the same license each see "under limit" and both
+    // insert, exceeding max_activations. Lock the license row FOR UPDATE so the
+    // whole decide-then-write runs serialized per license. Denial reasons are
+    // returned (not thrown) so the event log is written after the tx settles.
+    type ActivateOutcome =
+      | { ok: true; lic: any }
+      | { ok: false; reason: string; message: string; licenseId?: string };
+
+    const outcome: ActivateOutcome = await withTransaction(async (client) => {
+      const locked = await client.query<any>(`SELECT * FROM licenses WHERE license_key=$1 FOR UPDATE`, [licenseKey]);
+      const lic = locked.rows[0];
       // Generic code — do not reveal whether the key exists.
-      await recordEvent(req, { event: 'activate', result: 'denied', reason: 'invalid_license', clientVersion });
-      throw err.unprocessable('License not valid for activation', 'invalid_license');
-    }
+      if (!lic) return { ok: false, reason: 'invalid_license', message: 'License not valid for activation' };
 
-    const eff = effectiveStatus(lic);
-    if (eff !== 'active') {
-      await recordEvent(req, { licenseId: lic.id, deviceBindingId, event: 'activate', result: 'denied', reason: eff, clientVersion });
-      throw err.unprocessable(`License is ${eff}`, eff);
-    }
+      const eff = effectiveStatus(lic);
+      if (eff !== 'active') return { ok: false, reason: eff, message: `License is ${eff}`, licenseId: lic.id };
 
-    const existing = await query<any>(
-      `SELECT * FROM license_activations WHERE license_id=$1 AND device_binding_id=$2`,
-      [lic.id, deviceBindingId]
-    );
-    const act = existing.rows[0];
+      const countActive = async (): Promise<number> => {
+        const r = await client.query<{ c: string }>(
+          `SELECT count(*)::text AS c FROM license_activations WHERE license_id=$1 AND status='active'`,
+          [lic.id]
+        );
+        return parseInt(r.rows[0].c, 10);
+      };
 
-    if (act) {
-      if (act.status === 'active' && act.last_nonce && act.last_nonce === nonce) {
-        await recordEvent(req, { licenseId: lic.id, deviceBindingId, event: 'activate', result: 'denied', reason: 'replay', clientVersion });
-        throw err.unprocessable('Replayed request', 'replay');
-      }
-      // Re-binding a previously unbound device must re-check the limit — otherwise
-      // a device unbound to free a slot could re-activate and exceed max_activations.
-      if (act.status !== 'active' && (await activeBindings(lic.id)) >= lic.max_activations) {
-        await recordEvent(req, { licenseId: lic.id, deviceBindingId, event: 'activate', result: 'denied', reason: 'over_limit', clientVersion });
-        throw err.unprocessable('Activation limit reached for this license', 'over_limit');
-      }
-      await query(
-        `UPDATE license_activations
-            SET status='active', activation_count=activation_count+1, last_nonce=$1,
-                last_validated_at=now(), device_name=COALESCE(NULLIF($2,''), device_name),
-                client_version=COALESCE(NULLIF($3,''), client_version), unbound_at=NULL
-          WHERE id=$4`,
-        [nonce, deviceName ?? '', clientVersion ?? '', act.id]
+      const existing = await client.query<any>(
+        `SELECT * FROM license_activations WHERE license_id=$1 AND device_binding_id=$2`,
+        [lic.id, deviceBindingId]
       );
-    } else {
-      // New device binding — enforce activation limit.
-      if ((await activeBindings(lic.id)) >= lic.max_activations) {
-        await recordEvent(req, { licenseId: lic.id, deviceBindingId, event: 'activate', result: 'denied', reason: 'over_limit', clientVersion });
-        throw err.unprocessable('Activation limit reached for this license', 'over_limit');
+      const act = existing.rows[0];
+
+      if (act) {
+        if (act.status === 'active' && act.last_nonce && act.last_nonce === nonce) {
+          return { ok: false, reason: 'replay', message: 'Replayed request', licenseId: lic.id };
+        }
+        // Re-binding a previously unbound device must re-check the limit — otherwise
+        // a device unbound to free a slot could re-activate and exceed max_activations.
+        if (act.status !== 'active' && (await countActive()) >= lic.max_activations) {
+          return { ok: false, reason: 'over_limit', message: 'Activation limit reached for this license', licenseId: lic.id };
+        }
+        await client.query(
+          `UPDATE license_activations
+              SET status='active', activation_count=activation_count+1, last_nonce=$1,
+                  last_validated_at=now(), device_name=COALESCE(NULLIF($2,''), device_name),
+                  client_version=COALESCE(NULLIF($3,''), client_version), unbound_at=NULL
+            WHERE id=$4`,
+          [nonce, deviceName ?? '', clientVersion ?? '', act.id]
+        );
+      } else {
+        // New device binding — enforce activation limit.
+        if ((await countActive()) >= lic.max_activations) {
+          return { ok: false, reason: 'over_limit', message: 'Activation limit reached for this license', licenseId: lic.id };
+        }
+        await client.query(
+          `INSERT INTO license_activations(license_id, device_binding_id, device_name, client_version, last_nonce)
+           VALUES ($1,$2,$3,$4,$5)`,
+          [lic.id, deviceBindingId, deviceName ?? '', clientVersion ?? '', nonce]
+        );
       }
-      await query(
-        `INSERT INTO license_activations(license_id, device_binding_id, device_name, client_version, last_nonce)
-         VALUES ($1,$2,$3,$4,$5)`,
-        [lic.id, deviceBindingId, deviceName ?? '', clientVersion ?? '', nonce]
-      );
+      return { ok: true, lic };
+    });
+
+    if (!outcome.ok) {
+      await recordEvent(req, { licenseId: outcome.licenseId, deviceBindingId, event: 'activate', result: 'denied', reason: outcome.reason, clientVersion });
+      throw err.unprocessable(outcome.message, outcome.reason);
     }
+    const lic = outcome.lic;
 
     const claims = buildEntitlement(lic, deviceBindingId);
     const entitlement = await signToken('ENT', claims);
@@ -536,22 +553,28 @@ router.post('/licenses/:id/offline', requirePermission('licenses.issue_offline')
     if (!parsed.success) throw err.badRequest('Invalid offline payload', 'invalid_payload');
     const { deviceBindingId, expiresAt } = parsed.data;
 
-    const { rows } = await query<any>(`SELECT * FROM licenses WHERE id=$1`, [req.params.id]);
-    const lic = rows[0];
-    if (!lic) throw err.notFound('License not found');
-    const eff = effectiveStatus(lic);
-    if (eff === 'revoked' || eff === 'suspended') throw err.unprocessable(`License is ${eff}`, eff);
+    // Lock the license row so the limit check and binding insert are atomic
+    // (same integrity guarantee as /activate, against concurrent issuance).
+    const lic = await withTransaction(async (client) => {
+      const locked = await client.query<any>(`SELECT * FROM licenses WHERE id=$1 FOR UPDATE`, [req.params.id]);
+      const l = locked.rows[0];
+      if (!l) throw err.notFound('License not found');
+      const eff = effectiveStatus(l);
+      if (eff === 'revoked' || eff === 'suspended') throw err.unprocessable(`License is ${eff}`, eff);
 
-    // Record/ensure the binding (enforce activation limit for new devices).
-    const existing = await query<any>(`SELECT * FROM license_activations WHERE license_id=$1 AND device_binding_id=$2`, [lic.id, deviceBindingId]);
-    if (!existing.rows[0]) {
-      if ((await activeBindings(lic.id)) >= lic.max_activations) throw err.unprocessable('Activation limit reached for this license', 'over_limit');
-      await query(
-        `INSERT INTO license_activations(license_id, device_binding_id, device_name, client_version)
-         VALUES ($1,$2,'offline','offline')`,
-        [lic.id, deviceBindingId]
-      );
-    }
+      // Record/ensure the binding (enforce activation limit for new devices).
+      const existing = await client.query<any>(`SELECT 1 FROM license_activations WHERE license_id=$1 AND device_binding_id=$2`, [l.id, deviceBindingId]);
+      if (!existing.rows[0]) {
+        const c = await client.query<{ c: string }>(`SELECT count(*)::text AS c FROM license_activations WHERE license_id=$1 AND status='active'`, [l.id]);
+        if (parseInt(c.rows[0].c, 10) >= l.max_activations) throw err.unprocessable('Activation limit reached for this license', 'over_limit');
+        await client.query(
+          `INSERT INTO license_activations(license_id, device_binding_id, device_name, client_version)
+           VALUES ($1,$2,'offline','offline')`,
+          [l.id, deviceBindingId]
+        );
+      }
+      return l;
+    });
 
     const now = Math.floor(Date.now() / 1000);
     const licExp = lic.expires_at ? Math.floor(new Date(lic.expires_at).getTime() / 1000) : null;

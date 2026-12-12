@@ -4,6 +4,7 @@ import fs from 'fs';
 import { createApp } from './app';
 import { env } from './config/env';
 import { initSocket } from './realtime/socket';
+import { attachRcRelay } from './realtime/rc-relay';
 import { pool } from './db/pool';
 import { log } from './utils/logger';
 
@@ -22,6 +23,9 @@ async function main() {
     : http.createServer(app);
   const io = initSocket(server);
   app.set('io', io);
+  // Live-screen touch relay (browser <-> device RC socket). Shares the HTTP server;
+  // only claims the /ws/rc upgrade path, leaving Socket.IO's own path untouched.
+  attachRcRelay(server);
 
   server.listen(env.port, env.host, () => {
     log.info('server listening', { host: env.host, port: env.port, env: env.nodeEnv, tls: env.isTls });

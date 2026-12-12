@@ -134,6 +134,12 @@ export const STRINGS: Record<string, { vi: string; en: string }> = {
   },
   'live.takeControl': { vi: 'Giành quyền điều khiển', en: 'Take control' },
   'live.release': { vi: 'Nhả quyền', en: 'Release control' },
+  'live.control': { vi: 'Điều khiển', en: 'Control' },
+  'live.connecting': { vi: 'Đang kết nối…', en: 'Connecting…' },
+  'live.offline': { vi: 'Ngoại tuyến', en: 'Offline' },
+  'live.liveHint': { vi: 'Chạm / kéo trực tiếp trên màn hình', en: 'Tap / drag directly on the screen' },
+  'live.busyOther': { vi: 'Thiết bị đang được người khác điều khiển', en: 'Device is controlled by someone else' },
+  'live.takeover': { vi: 'Chiếm quyền', en: 'Take over' },
 
   'user.displayName': { vi: 'Tên hiển thị', en: 'Display name' },
   'user.role': { vi: 'Vai trò', en: 'Role' },

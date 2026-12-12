@@ -1,4 +1,5 @@
 import { XxTarget, DeviceLiveInfo, fetchDeviceInfo, fetchSnapshot, control, req } from './xxtouch.client';
+import { rcDims, rcTap, rcSwipe } from '../../realtime/xxtouch-rc';
 
 /**
  * XXTouch / XXTLanControl adapter.
@@ -66,8 +67,19 @@ export class TouchSpriteAdapter implements DeviceAdapter {
   }
   getStatus(target: XxTarget) { return fetchDeviceInfo(target); }
   screenshot(target: XxTarget) { return fetchSnapshot(target); }
-  tap(t: XxTarget, x: number, y: number) { return control.tap(t, x, y); }
-  swipe(t: XxTarget, x1: number, y1: number, x2: number, y2: number) { return control.swipe(t, x1, y1, x2, y2); }
+  // Touch goes over the persistent RC WebSocket (smooth, ~instant). Pixel
+  // coordinates are normalized with the device's own screen size; the slow
+  // per-tap Lua path remains only as a fallback if the RC socket is down.
+  async tap(t: XxTarget, x: number, y: number) {
+    const d = await rcDims(t.ip, t.port);
+    if (d && (await rcTap(t.ip, t.port, x / d.w, y / d.h))) return true;
+    return control.tap(t, x, y);
+  }
+  async swipe(t: XxTarget, x1: number, y1: number, x2: number, y2: number) {
+    const d = await rcDims(t.ip, t.port);
+    if (d && (await rcSwipe(t.ip, t.port, x1 / d.w, y1 / d.h, x2 / d.w, y2 / d.h))) return true;
+    return control.swipe(t, x1, y1, x2, y2);
+  }
   key(t: XxTarget, key: string) { return control.key(t, key); }
   inputText(t: XxTarget, text: string) { return control.text(t, text); }
 }

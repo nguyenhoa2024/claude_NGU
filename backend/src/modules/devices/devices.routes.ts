@@ -152,11 +152,11 @@ router.get('/:id/snapshot', requirePermission('live_screen.view'), async (req: R
   try {
     const dev = await assertDeviceAccess(req, req.params.id);
     if (!dev.ip_lan) throw err.badRequest('Device has no LAN IP configured', 'no_ip');
-    const png = await getAdapter().screenshot({ ip: dev.ip_lan, port: dev.api_port ?? 46952 });
-    if (!png) { res.status(503).json({ error: { code: 'device_unreachable', message: 'Could not capture a snapshot' } }); return; }
-    res.setHeader('Content-Type', 'image/png');
+    const img = await getAdapter().screenshot({ ip: dev.ip_lan, port: dev.api_port ?? 46952 });
+    if (!img) { res.status(503).json({ error: { code: 'device_unreachable', message: 'Could not capture a snapshot' } }); return; }
+    res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('Cache-Control', 'no-store');
-    res.send(png);
+    res.send(img);
   } catch (e) { next(e); }
 });
 
@@ -195,6 +195,49 @@ router.get('/:id/stream', requirePermission('live_screen.view'), async (req: Req
     res.on('close', () => upstream.destroy());
     await auditReq(req, { category: 'audit', action: 'livescreen.stream', resourceType: 'device', resourceId: dev.id });
     upstream.end();
+  } catch (e) { next(e); }
+});
+
+/** Smooth XXTouch live view: the backend polls the device's JPEG snapshot as fast
+ *  as each frame returns and relays it as one long-lived MJPEG stream. A single
+ *  connection with no per-frame HTTP/blob overhead — the browser renders it in a
+ *  plain <img>. This mirrors how XXTouch's own web UI feels, via our auth/tenant
+ *  boundary (the browser never touches the device directly). */
+router.get('/:id/live.mjpeg', requirePermission('live_screen.view'), async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const dev = await assertDeviceAccess(req, req.params.id);
+    if (!dev.ip_lan) throw err.badRequest('Device has no LAN IP configured', 'no_ip');
+    const t = { ip: dev.ip_lan as string, port: (dev.api_port ?? 46952) as number };
+    const boundary = 'xxframe';
+    res.writeHead(200, {
+      'Content-Type': `multipart/x-mixed-replace; boundary=${boundary}`,
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+      'X-Accel-Buffering': 'no',
+    });
+    await auditReq(req, { category: 'audit', action: 'livescreen.mjpeg', resourceType: 'device', resourceId: dev.id });
+
+    let closed = false;
+    const stop = () => { closed = true; };
+    req.on('close', stop); res.on('close', stop); res.on('error', stop);
+    const MIN_FRAME_MS = 33; // cap ~30fps to bound device + proxy load
+    const adapter = getAdapter();
+    while (!closed) {
+      const t0 = Date.now();
+      let img: Buffer | null = null;
+      try { img = await adapter.screenshot(t); } catch { img = null; }
+      if (closed) break;
+      if (img) {
+        try {
+          res.write(`--${boundary}\r\nContent-Type: image/jpeg\r\nContent-Length: ${img.length}\r\n\r\n`);
+          res.write(img);
+          res.write('\r\n');
+        } catch { break; } // client went away
+      }
+      const elapsed = Date.now() - t0;
+      const wait = img ? Math.max(0, MIN_FRAME_MS - elapsed) : 400; // back off when offline
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+    }
+    try { res.end(); } catch { /* ignore */ }
   } catch (e) { next(e); }
 });
 

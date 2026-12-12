@@ -24,6 +24,7 @@
     "jsonwebtoken": "^9.0.2",
     "pg": "^8.12.0",
     "socket.io": "^4.7.5",
+    "ws": "^8.23.2",
     "zod": "^3.23.8"
   },
   "devDependencies": {
@@ -35,6 +36,7 @@
     "@types/jsonwebtoken": "^9.0.6",
     "@types/node": "^20.14.0",
     "@types/pg": "^8.11.6",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.16.0",
     "typescript": "^5.5.0"
   }

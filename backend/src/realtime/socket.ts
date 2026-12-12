@@ -12,7 +12,7 @@ import { log } from '../utils/logger';
  * status / dashboard pushes. No device stream is carried here until the XXTouch
  * transport is verified.
  */
-function parseSignedCookie(raw: string | undefined, name: string): string | null {
+export function parseSignedCookie(raw: string | undefined, name: string): string | null {
   if (!raw) return null;
   const pairs = raw.split(';').map((p) => p.trim());
   for (const p of pairs) {

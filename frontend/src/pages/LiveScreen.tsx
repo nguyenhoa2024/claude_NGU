@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, PointerEvent as RPointerEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { LayoutGrid, Square, MonitorOff, ArrowLeft, RefreshCw, Play, Pause, Home, Lock, Volume2, Volume1, Hand } from 'lucide-react';
+import { MonitorOff, RefreshCw, Home, Lock, Volume2, Volume1, X, Hand, Smartphone, ChevronLeft, ChevronRight } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
-import { Device, AdapterInfo } from '../lib/types';
-import { Card, Button, Select, Spinner, EmptyState, useToast } from '../components/ui';
+import { Device } from '../lib/types';
+import { Card, Button, Spinner, EmptyState, useToast } from '../components/ui';
 import { PageHeader, StatusBadge } from '../components/common';
 import { useI18n } from '../i18n/I18nContext';
 import { useAuth } from '../auth/AuthContext';
 
-function useSnapshot(deviceId: string, intervalMs: number, enabled: boolean, nonce = 0) {
+/** Poll the device snapshot (JPEG) into an object URL. Fast enough for live view. */
+function useSnapshot(deviceId: string, intervalMs: number, enabled: boolean) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -35,9 +36,22 @@ function useSnapshot(deviceId: string, intervalMs: number, enabled: boolean, non
     };
     tick();
     return () => { alive.current = false; if (timer) clearTimeout(timer); if (urlRef.current) { URL.revokeObjectURL(urlRef.current); urlRef.current = null; } };
-  }, [deviceId, intervalMs, enabled, nonce]);
+  }, [deviceId, intervalMs, enabled]);
   return { url, error, loading };
 }
+
+/** Map a pointer event on an object-contain <img> to NORMALIZED device coords [0,1]. */
+function toNorm(img: HTMLImageElement, clientX: number, clientY: number) {
+  const rect = img.getBoundingClientRect();
+  const nW = img.naturalWidth || 1, nH = img.naturalHeight || 1;
+  const scale = Math.min(rect.width / nW, rect.height / nH);
+  const offX = (rect.width - nW * scale) / 2, offY = (rect.height - nH * scale) / 2;
+  const x = (clientX - rect.left - offX) / scale / nW;
+  const y = (clientY - rect.top - offY) / scale / nH;
+  return { nx: Math.max(0, Math.min(1, x)), ny: Math.max(0, Math.min(1, y)) };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function Fallback({ compact, label }: { compact?: boolean; label: string }) {
   return (
@@ -48,181 +62,224 @@ function Fallback({ compact, label }: { compact?: boolean; label: string }) {
   );
 }
 
-function GridTile({ device, enabled }: { device: Device; enabled: boolean }) {
+/** Thumbnail tile in the multi-phone grid. Always tries to show a live snapshot. */
+function GridTile({ device, onOpen }: { device: Device; onOpen: () => void }) {
   const { t } = useI18n();
-  const { url, error, loading } = useSnapshot(device.id, 4000, enabled);
+  const { url, error, loading } = useSnapshot(device.id, 3000, device.status !== 'offline');
   return (
-    <div className="relative bg-slate-900 aspect-[9/16] grid place-items-center overflow-hidden">
-      {!enabled ? <Fallback compact label={t('live.noStream')} />
-        : loading && !url ? <RefreshCw className="h-5 w-5 animate-spin text-slate-400" />
-        : error && !url ? <Fallback compact label={t('live.noStream')} />
-        : <img src={url!} alt="" className="h-full w-full object-contain" />}
-    </div>
+    <button onClick={onOpen} className="group text-left surface rounded-xl border hairline shadow-card overflow-hidden hover:ring-2 hover:ring-primary transition">
+      <div className="relative bg-slate-900 aspect-[9/16] grid place-items-center overflow-hidden">
+        {device.status === 'offline' ? <Fallback compact label={t('live.offline')} />
+          : loading && !url ? <RefreshCw className="h-5 w-5 animate-spin text-slate-400" />
+          : error && !url ? <Fallback compact label={t('live.offline')} />
+          : <img src={url!} alt="" draggable={false} className="h-full w-full object-contain" />}
+        <div className="absolute inset-0 grid place-items-center bg-black/0 group-hover:bg-black/30 transition">
+          <span className="opacity-0 group-hover:opacity-100 transition inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-white shadow-lg">
+            <Hand className="h-3.5 w-3.5" />{t('live.control')}
+          </span>
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+        <div className="min-w-0"><p className="truncate text-sm font-medium">{device.name || device.deviceUid}</p><p className="truncate text-xs muted font-mono">{device.deviceUid}</p></div>
+        <StatusBadge kind="device" value={device.status} />
+      </div>
+    </button>
   );
 }
 
-/** Map a pointer event on the <img> to device pixel coordinates (object-contain aware). */
-function toDeviceCoords(img: HTMLImageElement, clientX: number, clientY: number) {
-  const rect = img.getBoundingClientRect();
-  const nW = img.naturalWidth || 1, nH = img.naturalHeight || 1;
-  const scale = Math.min(rect.width / nW, rect.height / nH);
-  const dispW = nW * scale, dispH = nH * scale;
-  const offX = (rect.width - dispW) / 2, offY = (rect.height - dispH) / 2;
-  const x = (clientX - rect.left - offX) / scale;
-  const y = (clientY - rect.top - offY) / scale;
-  return { x: Math.max(0, Math.min(nW, x)), y: Math.max(0, Math.min(nH, y)) };
-}
-
-function SingleView({ device, streamOn, onBack }: { device: Device; streamOn: boolean; onBack: () => void }) {
+/** Floating live-control overlay. Shows the MJPEG screen instantly and
+ *  auto-acquires the control lease so a click = control. */
+function ControlOverlay({ device, onClose }: { device: Device; onClose: () => void }) {
   const { t } = useI18n();
   const { can } = useAuth();
   const toast = useToast();
-  const [playing, setPlaying] = useState(true);
-  const [hasLease, setHasLease] = useState(false);
-  const [nonce, setNonce] = useState(0);
-  // Prefer the low-latency MJPEG stream; fall back to snapshot polling if it fails.
-  const [streamFailed, setStreamFailed] = useState(false);
-  const [streamNonce, setStreamNonce] = useState(0);
-  const mjpeg = streamOn && !streamFailed;
-  const { url, error, loading } = useSnapshot(device.id, 900, playing && !mjpeg, nonce);
+  const [lease, setLease] = useState<'pending' | 'ok' | 'busy' | 'error'>('pending');
+  const [screenErr, setScreenErr] = useState(false);
   const imgRef = useRef<HTMLImageElement | null>(null);
-  const down = useRef<{ x: number; y: number; t: number } | null>(null);
-  const canControl = can('live_screen.control');
-  // Reset the stream/snapshot choice whenever the selected device changes.
-  useEffect(() => { setStreamFailed(false); setStreamNonce((n) => n + 1); }, [device.id]);
+  const wsRef = useRef<WebSocket | null>(null);
+  const dragging = useRef(false);
+  const moveRaf = useRef<number | undefined>(undefined);
+  const pendingMove = useRef<{ nx: number; ny: number } | null>(null);
 
-  const refreshSoon = () => setTimeout(() => setNonce((n) => n + 1), 350);
-
-  const acquire = async () => {
-    try { await api.post(`/live-screen/${device.id}/lease`); setHasLease(true); toast.push('success', t('live.takeControl') + ' ✓'); }
-    catch (e) { toast.push('error', e instanceof ApiError ? e.message : t('common.error')); }
+  const acquire = async (takeover = false) => {
+    setLease('pending');
+    try {
+      await api.post(`/live-screen/${device.id}/lease${takeover ? '?takeover=true' : ''}`);
+      setLease('ok');
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'device_busy') setLease('busy');
+      else { setLease('error'); toast.push('error', e instanceof ApiError ? e.message : t('common.error')); }
+    }
   };
-  const release = async () => { try { await api.del(`/live-screen/${device.id}/lease`); } catch {} setHasLease(false); };
-  useEffect(() => () => { if (hasLease) api.del(`/live-screen/${device.id}/lease`).catch(() => {}); }, [hasLease, device.id]);
 
-  const act = async (fn: () => Promise<any>) => {
-    if (!hasLease) { toast.push('info', t('live.takeControl')); return; }
-    try { await fn(); refreshSoon(); } catch (e) { toast.push('error', e instanceof ApiError ? e.message : t('common.error')); }
+  // Acquire on open; release on close.
+  useEffect(() => {
+    acquire();
+    return () => { api.del(`/live-screen/${device.id}/lease`).catch(() => {}); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [device.id]);
+
+  // Open the live touch channel once we hold the lease.
+  useEffect(() => {
+    if (lease !== 'ok') return;
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${proto}//${window.location.host}/ws/rc?device=${device.id}`);
+    wsRef.current = ws;
+    ws.onerror = () => {};
+    return () => { try { ws.close(); } catch { /* */ } if (wsRef.current === ws) wsRef.current = null; };
+  }, [lease, device.id]);
+
+  const sendTouch = (phase: 'down' | 'move' | 'up', nx: number, ny: number) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ mode: `norm-touch-${phase}`, x: nx, y: ny, norm: true, finger: 1 }));
+      return true;
+    }
+    return false;
   };
+
+  // A normalized swipe (down → moves → up). Used for page flips via arrow keys /
+  // the prev-next buttons. Falls back to the HTTP swipe if the WS is unavailable.
+  const swiping = useRef(false);
+  const swipeNorm = async (nx1: number, ny1: number, nx2: number, ny2: number) => {
+    if (lease !== 'ok' || swiping.current) return;
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      swiping.current = true;
+      try {
+        sendTouch('down', nx1, ny1);
+        const steps = 14;
+        for (let i = 1; i <= steps; i++) { await sleep(13); sendTouch('move', nx1 + (nx2 - nx1) * i / steps, ny1 + (ny2 - ny1) * i / steps); }
+        await sleep(13); sendTouch('up', nx2, ny2);
+      } finally { setTimeout(() => { swiping.current = false; }, 100); }
+    } else {
+      const img = imgRef.current;
+      const w = img?.naturalWidth || 750, h = img?.naturalHeight || 1334;
+      api.post(`/live-screen/${device.id}/swipe`, { x1: Math.round(nx1 * w), y1: Math.round(ny1 * h), x2: Math.round(nx2 * w), y2: Math.round(ny2 * h) }).catch(() => {});
+    }
+  };
+  const nextPage = () => swipeNorm(0.82, 0.55, 0.18, 0.55); // swipe left → next home page
+  const prevPage = () => swipeNorm(0.18, 0.55, 0.82, 0.55); // swipe right → previous page
+
+  // Keyboard: ←/→ flip home-screen pages, Esc closes.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { onClose(); return; }
+      if (lease !== 'ok') return;
+      if (e.key === 'ArrowRight') { e.preventDefault(); nextPage(); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); prevPage(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lease, device.id]);
 
   const onPointerDown = (e: RPointerEvent<HTMLImageElement>) => {
-    if (!hasLease || !imgRef.current) return;
-    const p = toDeviceCoords(imgRef.current, e.clientX, e.clientY);
-    down.current = { x: p.x, y: p.y, t: Date.now() };
+    if (lease !== 'ok' || !imgRef.current) return;
+    imgRef.current.setPointerCapture?.(e.pointerId);
+    const { nx, ny } = toNorm(imgRef.current, e.clientX, e.clientY);
+    dragging.current = true;
+    sendTouch('down', nx, ny);
   };
-  const onPointerUp = (e: RPointerEvent<HTMLImageElement>) => {
-    if (!hasLease || !imgRef.current || !down.current) return;
-    const p = toDeviceCoords(imgRef.current, e.clientX, e.clientY);
-    const d = down.current; down.current = null;
-    const dist = Math.hypot(p.x - d.x, p.y - d.y);
-    if (dist < 12) act(() => api.post(`/live-screen/${device.id}/tap`, { x: Math.round(p.x), y: Math.round(p.y) }));
-    else act(() => api.post(`/live-screen/${device.id}/swipe`, { x1: Math.round(d.x), y1: Math.round(d.y), x2: Math.round(p.x), y2: Math.round(p.y) }));
+  const flushMove = () => {
+    moveRaf.current = undefined;
+    const m = pendingMove.current; pendingMove.current = null;
+    if (m) sendTouch('move', m.nx, m.ny);
+  };
+  const onPointerMove = (e: RPointerEvent<HTMLImageElement>) => {
+    if (!dragging.current || !imgRef.current) return;
+    pendingMove.current = toNorm(imgRef.current, e.clientX, e.clientY);
+    if (moveRaf.current === undefined) moveRaf.current = requestAnimationFrame(flushMove);
+  };
+  const endDrag = (e: RPointerEvent<HTMLImageElement>) => {
+    if (!dragging.current || !imgRef.current) return;
+    dragging.current = false;
+    if (moveRaf.current !== undefined) { cancelAnimationFrame(moveRaf.current); moveRaf.current = undefined; }
+    const { nx, ny } = toNorm(imgRef.current, e.clientX, e.clientY);
+    if (!sendTouch('up', nx, ny)) {
+      // WS unavailable → HTTP fallback tap (pixel coords from the live image).
+      const img = imgRef.current;
+      api.post(`/live-screen/${device.id}/tap`, { x: Math.round(nx * (img.naturalWidth || 1)), y: Math.round(ny * (img.naturalHeight || 1)) }).catch(() => {});
+    }
   };
 
-  const key = (k: string) => act(() => api.post(`/live-screen/${device.id}/key`, { key: k }));
+  const key = (k: string) => {
+    if (lease !== 'ok') return;
+    api.post(`/live-screen/${device.id}/key`, { key: k }).catch((e) => toast.push('error', e instanceof ApiError ? e.message : t('common.error')));
+  };
 
   return (
-    <div>
-      <PageHeader
-        title={device.name || device.deviceUid}
-        action={
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" icon={playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />} onClick={() => setPlaying((p) => { if (!p) setStreamNonce((n) => n + 1); return !p; })} />
-            <Button variant="outline" icon={<ArrowLeft className="h-4 w-4" />} onClick={async () => { await release(); onBack(); }}>{t('live.grid')}</Button>
-          </div>
-        }
-      />
-      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-        <Card className="p-4">
-          <div className="mx-auto w-full max-w-[360px]">
-            <div className="relative rounded-[2rem] border-4 border-slate-800 dark:border-slate-600 bg-slate-900 aspect-[9/16] overflow-hidden grid place-items-center">
-              {mjpeg ? (
-                !playing ? <Fallback label={t('live.paused')} />
-                  : <img ref={imgRef} src={api.downloadUrl(`/devices/${device.id}/stream`) + `?t=${streamNonce}`} alt="device screen" draggable={false}
-                      onError={() => setStreamFailed(true)}
-                      onPointerDown={onPointerDown} onPointerUp={onPointerUp}
-                      className={`h-full w-full object-contain select-none ${hasLease ? 'cursor-crosshair' : ''}`} />
-              ) : loading && !url ? <RefreshCw className="h-8 w-8 animate-spin text-slate-400" />
-                : error && !url ? <Fallback label={t('live.streamUnavailable')} />
-                : <img ref={imgRef} src={url!} alt="device screen" draggable={false}
-                    onPointerDown={onPointerDown} onPointerUp={onPointerUp}
-                    className={`h-full w-full object-contain select-none ${hasLease ? 'cursor-crosshair' : ''}`} />}
+    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black/70 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="flex w-full max-w-[380px] items-center justify-between text-white" onClick={(e) => e.stopPropagation()}>
+        <div className="min-w-0 flex items-center gap-2">
+          <Smartphone className="h-4 w-4 shrink-0" />
+          <span className="truncate font-medium">{device.name || device.deviceUid}</span>
+        </div>
+        <button onClick={onClose} className="rounded-full p-2 hover:bg-white/15" aria-label="close"><X className="h-5 w-5" /></button>
+      </div>
+
+      <div className="relative w-full max-w-[380px]" onClick={(e) => e.stopPropagation()}>
+        <div className="relative rounded-[2.2rem] border-[6px] border-slate-800 bg-slate-900 aspect-[9/16] overflow-hidden grid place-items-center shadow-2xl">
+          {/* Live screen (MJPEG) — shown immediately; touch enabled once the lease is held. */}
+          {screenErr
+            ? <Fallback label={t('live.offline')} />
+            : <img ref={imgRef} src={api.downloadUrl(`/devices/${device.id}/live.mjpeg`)} alt="device screen" draggable={false}
+                onError={() => setScreenErr(true)}
+                onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={endDrag} onPointerCancel={endDrag}
+                className={`h-full w-full touch-none select-none object-contain ${lease === 'ok' ? 'cursor-crosshair' : ''}`} />}
+
+          {/* Lease overlays on top of the screen */}
+          {lease === 'pending' && !screenErr && (
+            <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-2 bg-black/50 py-1.5 text-xs text-slate-200"><Spinner /><span>{t('live.connecting')}</span></div>
+          )}
+          {lease === 'busy' && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/60 p-6 text-center text-slate-100">
+              <Lock className="h-8 w-8" />
+              <p className="text-sm">{t('live.busyOther')}</p>
+              {can('live_screen.takeover') && <Button size="sm" onClick={() => acquire(true)}>{t('live.takeover')}</Button>}
             </div>
-            {canControl && (
-              <div className="mt-3 flex items-center justify-center gap-2">
-                {!hasLease
-                  ? <Button icon={<Hand className="h-4 w-4" />} onClick={acquire}>{t('live.takeControl')}</Button>
-                  : <>
-                      <Button variant="outline" size="sm" icon={<Home className="h-4 w-4" />} onClick={() => key('HOMEBUTTON')}>Home</Button>
-                      <Button variant="outline" size="sm" icon={<Lock className="h-4 w-4" />} onClick={() => key('LOCK')} />
-                      <Button variant="outline" size="sm" icon={<Volume2 className="h-4 w-4" />} onClick={() => key('VOLUME_UP')} />
-                      <Button variant="outline" size="sm" icon={<Volume1 className="h-4 w-4" />} onClick={() => key('VOLUME_DOWN')} />
-                      <Button variant="ghost" size="sm" onClick={release}>{t('live.release')}</Button>
-                    </>}
-              </div>
-            )}
-            {hasLease && <p className="mt-2 text-center text-xs muted">{t('live.single')}: {/* hint */}Chạm = tap · Kéo = vuốt</p>}
-          </div>
-        </Card>
-        <div className="space-y-4">
-          <Card className="p-5 space-y-3">
-            <div className="flex justify-between text-sm"><span className="muted">{t('dev.deviceId')}</span><span className="font-mono text-xs">{device.deviceUid}</span></div>
-            <div className="flex justify-between text-sm"><span className="muted">{t('common.status')}</span><StatusBadge kind="device" value={device.status} /></div>
-            <div className="flex justify-between text-sm"><span className="muted">Model</span><span>{device.model ?? t('common.notAvailable')}</span></div>
-            {device.screenW && <div className="flex justify-between text-sm"><span className="muted">Resolution</span><span>{device.screenW}×{device.screenH}</span></div>}
-            {device.battery != null && <div className="flex justify-between text-sm"><span className="muted">Battery</span><span>{device.battery}%</span></div>}
-          </Card>
+          )}
         </div>
       </div>
+
+      {/* Floating control bar — hardware buttons only; screen itself is the touch surface. */}
+      {lease === 'ok' && (
+        <div className="flex items-center gap-2 rounded-full bg-slate-800/90 px-3 py-2 shadow-xl" onClick={(e) => e.stopPropagation()}>
+          <button onClick={prevPage} className="rounded-full p-2.5 text-white hover:bg-white/15" title="← Trang trước"><ChevronLeft className="h-5 w-5" /></button>
+          <button onClick={() => key('HOMEBUTTON')} className="rounded-full p-2.5 text-white hover:bg-white/15" title="Home"><Home className="h-5 w-5" /></button>
+          <button onClick={() => key('LOCK')} className="rounded-full p-2.5 text-white hover:bg-white/15" title="Lock"><Lock className="h-5 w-5" /></button>
+          <button onClick={() => key('VOLUME_UP')} className="rounded-full p-2.5 text-white hover:bg-white/15" title="Vol +"><Volume2 className="h-5 w-5" /></button>
+          <button onClick={() => key('VOLUME_DOWN')} className="rounded-full p-2.5 text-white hover:bg-white/15" title="Vol -"><Volume1 className="h-5 w-5" /></button>
+          <button onClick={nextPage} className="rounded-full p-2.5 text-white hover:bg-white/15" title="Trang sau →"><ChevronRight className="h-5 w-5" /></button>
+        </div>
+      )}
+      {lease === 'ok' && <p className="text-xs text-slate-300" onClick={(e) => e.stopPropagation()}>{t('live.liveHint')}</p>}
     </div>
   );
 }
 
 export default function LiveScreen() {
   const { t } = useI18n();
-  const [view, setView] = useState<'grid' | 'single'>('grid');
   const [selected, setSelected] = useState<Device | null>(null);
-  const [density, setDensity] = useState('3');
-  const [playing, setPlaying] = useState(true);
 
-  const { data: adapter } = useQuery<AdapterInfo>({ queryKey: ['adapter'], queryFn: () => api.get('/devices/adapter') });
-  const { data, isLoading } = useQuery<{ items: Device[] }>({ queryKey: ['devices', 'live'], queryFn: () => api.get('/devices'), refetchInterval: 30000 });
-  const streamOn = !!adapter?.capabilities?.stream;
-
-  if (selected) return <SingleView device={selected} streamOn={streamOn} onBack={() => setSelected(null)} />;
+  const { data, isLoading, refetch, isRefetching } = useQuery<{ items: Device[] }>({
+    queryKey: ['devices', 'live'], queryFn: () => api.get('/devices'), refetchInterval: 30000,
+  });
 
   return (
     <div>
       <PageHeader
         title={t('nav.liveScreen')}
-        action={
-          <div className="flex gap-2">
-            <div className="inline-flex rounded-lg border hairline overflow-hidden">
-              <button onClick={() => setView('grid')} className={`px-3 py-2 text-sm flex items-center gap-1.5 ${view === 'grid' ? 'bg-primary text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}><LayoutGrid className="h-4 w-4" />{t('live.grid')}</button>
-              <button onClick={() => setView('single')} className={`px-3 py-2 text-sm flex items-center gap-1.5 ${view === 'single' ? 'bg-primary text-white' : 'hover:bg-slate-100 dark:hover:bg-slate-700'}`}><Square className="h-4 w-4" />{t('live.single')}</button>
-            </div>
-            <Button variant="outline" size="sm" icon={playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />} onClick={() => setPlaying((p) => !p)} />
-            <Select value={density} onChange={(e) => setDensity(e.target.value)}>
-              <option value="2">2×</option><option value="3">3×</option><option value="4">4×</option>
-            </Select>
-          </div>
-        }
+        action={<Button variant="outline" size="sm" icon={<RefreshCw className={`h-4 w-4 ${isRefetching ? 'animate-spin' : ''}`} />} onClick={() => refetch()} />}
       />
       {isLoading ? <Spinner /> : !data?.items.length ? (
         <Card><EmptyState title={t('common.empty')} /></Card>
       ) : (
-        <div className={`grid gap-4 ${density === '2' ? 'grid-cols-1 sm:grid-cols-2' : density === '4' ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-2 lg:grid-cols-3'}`}>
-          {data.items.map((d) => (
-            <button key={d.id} onClick={() => setSelected(d)} className="text-left surface rounded-xl border hairline shadow-card overflow-hidden hover:ring-2 hover:ring-primary transition">
-              <GridTile device={d} enabled={streamOn && playing && d.status !== 'offline'} />
-              <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-                <div className="min-w-0"><p className="truncate text-sm font-medium">{d.name || d.deviceUid}</p><p className="truncate text-xs muted font-mono">{d.deviceUid}</p></div>
-                <StatusBadge kind="device" value={d.status} />
-              </div>
-            </button>
-          ))}
+        <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+          {data.items.map((d) => <GridTile key={d.id} device={d} onOpen={() => setSelected(d)} />)}
         </div>
       )}
+      {selected && <ControlOverlay device={selected} onClose={() => setSelected(null)} />}
     </div>
   );
 }

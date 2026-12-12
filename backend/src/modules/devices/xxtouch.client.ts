@@ -162,9 +162,11 @@ export async function fetchDeviceInfo(target: XxTarget, timeoutMs = 4000): Promi
   }
 }
 
+// Request a compressed JPEG snapshot (small + fast) like the device's own web UI,
+// so live polling stays smooth. PNG default is far larger and slows the stream.
 export async function fetchSnapshot(target: XxTarget, timeoutMs = 8000): Promise<Buffer | null> {
   try {
-    const res = await req(target, '/snapshot', timeoutMs);
+    const res = await req(target, '/snapshot?ext=jpg&compress=0.3&zoom=1', timeoutMs);
     if (res.status !== 200 || !res.contentType.includes('image')) return null;
     return res.body;
   } catch {
