@@ -44,3 +44,25 @@ jobs:
       - name: Build (frontend)
         working-directory: frontend
         run: npm run build
+
+  xtouchvibe:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: xtouchvibe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Validate builder scripts
+        run: |
+          bash -n builder/check-toolchain.sh
+          bash -n builder/build.sh
+          bash -n builder/package-tipa.sh
+      - name: Validate Compose configuration
+        run: docker compose --env-file .env.example -f deploy/docker-compose.yml config --quiet
