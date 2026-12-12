@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, PointerEvent as RPointerEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { LayoutGrid, Square, MonitorOff, ArrowLeft, RefreshCw, Play, Pause, Home, Lock, Volume2, Volume1 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { Device, AdapterInfo } from '../lib/types';
@@ -170,6 +171,7 @@ function SingleView({ device, streamOn, onBack }: { device: Device; streamOn: bo
 
 export default function LiveScreen() {
   const { t } = useI18n();
+  const navigate = useNavigate();
   const [view, setView] = useState<'grid' | 'single'>('grid');
   const [selected, setSelected] = useState<Device | null>(null);
   const [density, setDensity] = useState('auto');
@@ -178,6 +180,21 @@ export default function LiveScreen() {
   const { data: adapter } = useQuery<AdapterInfo>({ queryKey: ['adapter'], queryFn: () => api.get('/devices/adapter') });
   const { data, isLoading } = useQuery<{ items: Device[] }>({ queryKey: ['devices', 'live'], queryFn: () => api.get('/devices'), refetchInterval: 30000 });
   const streamOn = !!adapter?.capabilities?.stream;
+
+  // Escape returns from device control to the grid; from the grid it returns
+  // to the previous application route. Ignore Escape while editing form fields.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      event.preventDefault();
+      if (selected) setSelected(null);
+      else navigate(-1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selected, navigate]);
 
   if (selected) return <SingleView device={selected} streamOn={streamOn} onBack={() => setSelected(null)} />;
 
