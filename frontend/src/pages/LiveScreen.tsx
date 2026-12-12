@@ -62,15 +62,20 @@ function GridTile({ device, enabled }: { device: Device; enabled: boolean }) {
 }
 
 /** Map a pointer event on the <img> to device pixel coordinates (object-contain aware). */
-function toDeviceCoords(img: HTMLImageElement, clientX: number, clientY: number) {
+/** Map pointer coordinates through the visible object-contain image box to device pixels.
+ * Returns null for letterbox/outside-image touches rather than clamping them onto an edge.
+ */
+export function toDeviceCoords(img: HTMLImageElement, clientX: number, clientY: number) {
   const rect = img.getBoundingClientRect();
-  const nW = img.naturalWidth || 1, nH = img.naturalHeight || 1;
+  const nW = img.naturalWidth, nH = img.naturalHeight;
+  if (!nW || !nH || !rect.width || !rect.height) return null;
   const scale = Math.min(rect.width / nW, rect.height / nH);
   const dispW = nW * scale, dispH = nH * scale;
   const offX = (rect.width - dispW) / 2, offY = (rect.height - dispH) / 2;
-  const x = (clientX - rect.left - offX) / scale;
-  const y = (clientY - rect.top - offY) / scale;
-  return { x: Math.max(0, Math.min(nW, x)), y: Math.max(0, Math.min(nH, y)) };
+  const localX = clientX - rect.left - offX;
+  const localY = clientY - rect.top - offY;
+  if (localX < 0 || localY < 0 || localX > dispW || localY > dispH) return null;
+  return { x: localX / scale, y: localY / scale };
 }
 
 function SingleView({ device, onBack }: { device: Device; onBack: () => void }) {
@@ -82,7 +87,8 @@ function SingleView({ device, onBack }: { device: Device; onBack: () => void }) 
   const [nonce, setNonce] = useState(0);
   const { url, error, loading } = useSnapshot(device.id, 900, playing, nonce);
   const imgRef = useRef<HTMLImageElement | null>(null);
-  const down = useRef<{ x: number; y: number; t: number } | null>(null);
+  const down = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const suppressClick = useRef(false);
   const canControl = can('live_screen.control');
 
   const refreshSoon = () => setTimeout(() => setNonce((n) => n + 1), 350);
@@ -100,18 +106,36 @@ function SingleView({ device, onBack }: { device: Device; onBack: () => void }) 
   };
 
   const onPointerDown = (e: RPointerEvent<HTMLImageElement>) => {
-    if (!hasLease || !imgRef.current) return;
+    if (!hasLease || !imgRef.current || down.current) return;
     const p = toDeviceCoords(imgRef.current, e.clientX, e.clientY);
-    down.current = { x: p.x, y: p.y, t: Date.now() };
+    if (!p) return;
+    e.preventDefault();
+    down.current = { x: p.x, y: p.y, pointerId: e.pointerId };
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* capture may be unavailable */ }
   };
   const onPointerUp = (e: RPointerEvent<HTMLImageElement>) => {
-    if (!hasLease || !imgRef.current || !down.current) return;
+    const d = down.current;
+    if (!hasLease || !imgRef.current || !d || d.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    down.current = null;
+    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* already released */ }
     const p = toDeviceCoords(imgRef.current, e.clientX, e.clientY);
-    const d = down.current; down.current = null;
+    if (!p) return;
     const dist = Math.hypot(p.x - d.x, p.y - d.y);
-    if (dist < 12) act(() => api.post(`/live-screen/${device.id}/tap`, { x: Math.round(p.x), y: Math.round(p.y) }));
-    else act(() => api.post(`/live-screen/${device.id}/swipe`, { x1: Math.round(d.x), y1: Math.round(d.y), x2: Math.round(p.x), y2: Math.round(p.y) }));
+    if (dist < 12) {
+      suppressClick.current = true;
+      act(() => api.post(`/live-screen/${device.id}/tap`, { x: Math.round(p.x), y: Math.round(p.y) }));
+      window.setTimeout(() => { suppressClick.current = false; }, 0);
+    } else {
+      act(() => api.post(`/live-screen/${device.id}/swipe`, {
+        x1: Math.round(d.x), y1: Math.round(d.y), x2: Math.round(p.x), y2: Math.round(p.y),
+      }));
+    }
   };
+  const onPointerCancel = (e: RPointerEvent<HTMLImageElement>) => {
+    if (down.current?.pointerId === e.pointerId) down.current = null;
+  };
+
 
   const key = (k: string) => act(() => api.post(`/live-screen/${device.id}/key`, { key: k }));
 
@@ -133,7 +157,9 @@ function SingleView({ device, onBack }: { device: Device; onBack: () => void }) 
               {loading && !url ? <RefreshCw className="h-8 w-8 animate-spin text-slate-400" />
                 : error && !url ? <Fallback label={t('live.streamUnavailable')} />
                 : <img ref={imgRef} src={url!} alt="device screen" draggable={false}
-                    onPointerDown={onPointerDown} onPointerUp={onPointerUp}
+                    onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}
+                    onClick={(e) => { if (suppressClick.current) { e.preventDefault(); e.stopPropagation(); } }}
+                    style={{ touchAction: 'none', WebkitUserSelect: 'none' }}
                     className={`h-full w-full object-contain select-none ${hasLease ? 'cursor-crosshair' : ''}`} />}
             </div>
             {canControl && (
