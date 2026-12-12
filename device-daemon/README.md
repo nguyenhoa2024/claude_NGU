@@ -1,8 +1,10 @@
-# device-daemon — Mốc 1 "hello daemon"
+# device-daemon — Mốc 1–2
 
-Bộ khung Theos nhỏ nhất để kiểm chứng toàn chuỗi: **build `.deb` → cài lên máy jailbreak →
-LaunchDaemon tự chạy sau boot → gọi được qua LAN**. Chưa có capture/stream/touch — những
-cái đó là Mốc 2–4 (xem [`../docs/TIPA-BUILD-GUIDE.md`](../docs/TIPA-BUILD-GUIDE.md)).
+Daemon LAN gốc trên iPhone jailbreak. Hiện đã tới **Mốc 2**:
+- **Mốc 1:** chuỗi build `.deb` → cài → LaunchDaemon tự chạy → gọi `GET /` qua LAN.
+- **Mốc 2:** `GET /snapshot` → ảnh màn hình JPEG (capture qua `CARenderServerRenderDisplay` + IOSurface).
+
+Mốc 3 (WS stream mượt) và Mốc 4 (tiêm chạm) xem [`../docs/TIPA-BUILD-GUIDE.md`](../docs/TIPA-BUILD-GUIDE.md).
 
 > ⚠️ **Lưu ý trung thực:** phần này build & chạy **trên thiết bị iOS jailbreak của bạn**, không
 > build được trên server dự án (không có toolchain iOS). Dưới đây là code + các bước để **bạn
@@ -11,8 +13,9 @@ cái đó là Mốc 2–4 (xem [`../docs/TIPA-BUILD-GUIDE.md`](../docs/TIPA-BUIL
 ## Thành phần
 | File | Vai trò |
 |---|---|
-| `main.m` | HTTP server socket thuần, trả `{"ok":true}` ở cổng **46960** (không phụ thuộc lib ngoài) |
-| `Makefile` | Theos `tool` → biên dịch `main.m`, ký bằng `entitlements.plist`, đóng `.deb` |
+| `main.m` | HTTP server socket thuần, cổng **46960**; route `GET /` (health) + `GET /snapshot` (JPEG) |
+| `Screen.m` | **Mốc 2:** chụp màn hình (`CARenderServerRenderDisplay` + IOSurface → JPEG via ImageIO) |
+| `Makefile` | Theos `tool` → biên dịch `main.m` + `Screen.m`, ký bằng `entitlements.plist`, đóng `.deb` |
 | `control` | Metadata gói (`com.lan.devicecontrold`) |
 | `entitlements.plist` | Quyền tối thiểu để chạy như system daemon |
 | `layout/.../com.lan.devicecontrold.plist` | LaunchDaemon: RunAtLoad + KeepAlive |
@@ -40,15 +43,25 @@ ssh root@<DEVICE_IP> 'dpkg -i /tmp/com.lan.devicecontrold_0.1.0_*.deb'
 (LaunchDaemon sẽ tự nạp; nếu không, `launchctl load /var/jb/Library/LaunchDaemons/com.lan.devicecontrold.plist`.)
 
 ## ✅ Tiêu chí hoàn thành Mốc 1
-1. Từ server LAN (hoặc máy bất kỳ cùng mạng), gọi:
-   ```bash
-   curl http://<DEVICE_IP>:46960/
-   # → {"ok":true,"service":"devicecontrold","stage":"milestone-1","version":"0.1.0"}
-   ```
-2. **Reboot thiết bị** → chờ ~30s → gọi lại `curl` vẫn ra JSON trên (chứng minh RunAtLoad hoạt động).
-3. Log chạy tại `/var/mobile/devicecontrold.log` trên máy.
+1. Từ máy cùng LAN: `curl http://<DEVICE_IP>:46960/` → `{"ok":true,...,"stage":"milestone-2",...}`.
+2. **Reboot thiết bị** → chờ ~30s → gọi lại vẫn ra JSON (chứng minh RunAtLoad).
+3. Log tại `/var/mobile/devicecontrold.log`.
 
-Đạt cả 3 → qua Mốc 1. Sang Mốc 2: thêm endpoint `/snapshot`.
+## ✅ Tiêu chí hoàn thành Mốc 2 (snapshot)
+1. `curl -o screen.jpg http://<DEVICE_IP>:46960/snapshot` → file JPEG mở ra **đúng** màn hình hiện tại.
+2. Nếu ra **503 `capture_failed`**: xem log; thường do (a) `CARenderServerRenderDisplay` cần xác minh/entitlement
+   trên iOS đích, hoặc (b) `UIScreen.mainScreen.nativeBounds` trả 0 trong ngữ cảnh daemon → đặt cứng kích thước
+   trong `Screen.m` (`dc_native_size`, ví dụ 750×1334 cho iPhone 6s).
+3. Nếu khung **đen**: nội dung đang xem có bảo vệ DRM/HDCP — giới hạn nền tảng, không phải lỗi.
+
+> ⚠️ **Ma trận năng lực (bắt buộc điền trước khi coi là "chạy"):**
+>
+> | Năng lực | API | iOS/JB đã test | Entitlement | Kết quả (ảnh/log) |
+> |---|---|---|---|---|
+> | Capture | `CARenderServerRenderDisplay` + IOSurface | _(điền)_ | _(điền)_ | _(điền)_ |
+>
+> Mình (Claude) **không build/chạy được phần iOS ở server dự án**; routing HTTP đã host-compile + smoke-test,
+> còn capture phải bạn xác minh trên máy thật.
 
 ## Bảo mật
 - KHÔNG port-forward cổng 46960 ra Internet. Chỉ dùng trong LAN được phép (giống 46952 của XXTouch).

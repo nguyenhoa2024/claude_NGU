@@ -1,8 +1,8 @@
 Package: com.lan.devicecontrold
 Name: Device Control Daemon
-Version: 0.1.0
+Version: 0.2.0
 Architecture: iphoneos-arm64
-Description: Original LAN device-control daemon (milestone 1: health endpoint)
+Description: Original LAN device-control daemon (milestone 2: health + screen snapshot)
 Maintainer: project owner
 Author: project owner
 Section: System
