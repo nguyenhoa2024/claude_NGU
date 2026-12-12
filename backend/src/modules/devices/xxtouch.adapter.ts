@@ -79,8 +79,9 @@ export class TouchSpriteAdapter implements DeviceAdapter {
  *   POST /tap /swipe /key     IOKit HID injection (~ms latency, no per-tap Lua)
  *
  * Control is sent straight to the daemon; coordinates go as native pixels and the
- * daemon normalizes them. `inputText` is NOT built on the daemon yet, so it reports
- * unsupported rather than faking it. This adapter is OFF by default: set
+ * daemon normalizes them. `inputText` uses the daemon's HID keyboard (ASCII); the
+ * daemon rejects characters it cannot type (e.g. accented Vietnamese) rather than
+ * dropping them silently. This adapter is OFF by default: set
  * DEVICE_ADAPTER=daemon to use it, and only after the HID capability matrix in
  * device-daemon/README.md is verified on the target device.
  */
@@ -99,7 +100,7 @@ export class DeviceControlDaemonAdapter implements DeviceAdapter {
         screenshot: true,
         stream: true,
         touch: true,
-        keyboard: false, // text input not implemented on the daemon yet
+        keyboard: true, // via /text (HID keyboard, ASCII)
         buttons: true,
       },
     };
@@ -126,7 +127,7 @@ export class DeviceControlDaemonAdapter implements DeviceAdapter {
     return this.post(t, '/swipe', { x1: Math.round(x1), y1: Math.round(y1), x2: Math.round(x2), y2: Math.round(y2) });
   }
   key(t: XxTarget, key: string) { return this.post(t, '/key', { key }); }
-  async inputText(): Promise<boolean> { throw new NotImplemented('keyboard'); }
+  inputText(t: XxTarget, text: string) { return this.post(t, '/text', { text }); }
 }
 
 /** Fallback when no integration is configured. */

@@ -7,6 +7,7 @@
 //   POST /tap       -> {"x":N,"y":N}                      tiêm chạm (HID)
 //   POST /swipe     -> {"x1":N,"y1":N,"x2":N,"y2":N,"ms":N} tiêm vuốt (HID)
 //   POST /key       -> {"key":"HOMEBUTTON|LOCK|VOLUME_UP|VOLUME_DOWN|MUTE|POWER"}
+//   POST /text      -> {"text":"..."}                   gõ chữ (HID keyboard, ASCII)
 //
 // Capture ở Screen.m; tiêm HID ở Touch.m (đều private framework iOS).
 // KHÔNG port-forward cổng 46960 ra WAN — chỉ LAN được phép.
@@ -31,9 +32,10 @@ int dc_capture_jpeg(unsigned char **out, size_t *outlen, int maxWidth);
 int dc_touch_tap(double x, double y);
 int dc_touch_swipe(double x1, double y1, double x2, double y2, int durationMs);
 int dc_key(const char *name);
+int dc_type_text(const char *utf8);
 
 #define PORT 46960
-#define DC_VERSION "0.4.0"
+#define DC_VERSION "0.5.0"
 #define STREAM_MAX_WIDTH 480      // hạ phân giải để mượt (Mốc 3)
 #define STREAM_FRAME_US 66000     // ~15 fps
 
@@ -145,13 +147,27 @@ static int json_str(const char *body, const char *key, char *out, size_t outsz) 
     p = strchr(p, '"');
     if (!p) return -1;
     p++;
-    const char *e = strchr(p, '"');
-    if (!e) return -1;
-    size_t len = (size_t)(e - p);
-    if (len >= outsz) len = outsz - 1;
-    memcpy(out, p, len);
-    out[len] = '\0';
-    return 0;
+    // Giải mã chuỗi JSON (xử lý escape) tới dấu " chưa escape.
+    size_t o = 0;
+    for (; *p && o + 1 < outsz; p++) {
+        if (*p == '"') { out[o] = '\0'; return 0; }
+        if (*p == '\\' && p[1]) {
+            p++;
+            switch (*p) {
+                case 'n': out[o++] = '\n'; break;
+                case 't': out[o++] = '\t'; break;
+                case 'r': out[o++] = '\r'; break;
+                case '"': out[o++] = '"';  break;
+                case '\\': out[o++] = '\\'; break;
+                case '/': out[o++] = '/';  break;
+                default: out[o++] = *p;    break; // giữ nguyên ký tự theo sau dấu backslash
+            }
+        } else {
+            out[o++] = *p;
+        }
+    }
+    out[o] = '\0';
+    return 0; // chuỗi bị cắt do hết buffer/thiếu " -> vẫn trả phần đọc được
 }
 
 // Mốc 3: đẩy khung JPEG liên tục dạng multipart/x-mixed-replace (MJPEG).
@@ -246,6 +262,15 @@ static void handle_client(int fd) {
             else reply_err(fd, "503 Service Unavailable", "inject_failed");
             return;
         }
+        if (strcmp(path, "/text") == 0) {
+            char text[2048];
+            if (json_str(body, "text", text, sizeof text) != 0 || text[0] == '\0') { reply_err(fd, "400 Bad Request", "bad_body"); return; }
+            int rc = dc_type_text(text);
+            if (rc == 0) reply_ok(fd);
+            else if (rc == -2) reply_err(fd, "400 Bad Request", "unsupported_char"); // vd. ký tự non-ASCII
+            else reply_err(fd, "503 Service Unavailable", "inject_failed");
+            return;
+        }
         reply_err(fd, "404 Not Found", "unknown_route");
         return;
     }
@@ -271,7 +296,7 @@ static void handle_client(int fd) {
 
     send_text(fd, "200 OK", "application/json",
         "{\"ok\":true,\"service\":\"devicecontrold\",\"stage\":\"milestone-4\","
-        "\"version\":\"" DC_VERSION "\",\"endpoints\":[\"/\",\"/snapshot\",\"/stream\",\"/tap\",\"/swipe\",\"/key\"]}");
+        "\"version\":\"" DC_VERSION "\",\"endpoints\":[\"/\",\"/snapshot\",\"/stream\",\"/tap\",\"/swipe\",\"/key\",\"/text\"]}");
 }
 
 int main(void) {
@@ -294,7 +319,7 @@ int main(void) {
         return 1;
     }
     if (listen(srv, 16) < 0) { log_line("listen() failed"); return 1; }
-    log_line("listening on 0.0.0.0:46960 (milestone-4: /snapshot + /stream + tap/swipe/key)");
+    log_line("listening on 0.0.0.0:46960 (milestone-4: /snapshot + /stream + tap/swipe/key/text)");
 
     for (;;) {
         int fd = accept(srv, NULL, NULL);

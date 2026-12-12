@@ -127,6 +127,75 @@ int dc_touch_swipe(double x1, double y1, double x2, double y2, int durationMs) {
     return dc_finger(c, nx, ny, 0);
 }
 
+// --- Nhập chữ (HID keyboard, Mốc 4b) ---
+// Bàn phím USB HID usage page 0x07. Map ASCII in được -> usage + cờ Shift.
+#define kHIDPage_Keyboard  0x07
+#define kHIDUsage_Kbd_LeftShift 0xE1
+
+// Trả 0 nếu map được; -1 nếu ký tự không hỗ trợ (vd. non-ASCII/unicode).
+static int ascii_to_hid(unsigned char c, uint32_t *usage, int *shift) {
+    *shift = 0;
+    if (c >= 'a' && c <= 'z') { *usage = 0x04 + (c - 'a'); return 0; }
+    if (c >= 'A' && c <= 'Z') { *usage = 0x04 + (c - 'A'); *shift = 1; return 0; }
+    if (c >= '1' && c <= '9') { *usage = 0x1E + (c - '1'); return 0; }
+    if (c == '0') { *usage = 0x27; return 0; }
+    switch (c) {
+        case ' ':  *usage = 0x2C; return 0;
+        case '\n': *usage = 0x28; return 0; // Return
+        case '\t': *usage = 0x2B; return 0; // Tab
+        case '-':  *usage = 0x2D; return 0;   case '_': *usage = 0x2D; *shift = 1; return 0;
+        case '=':  *usage = 0x2E; return 0;   case '+': *usage = 0x2E; *shift = 1; return 0;
+        case '[':  *usage = 0x2F; return 0;   case '{': *usage = 0x2F; *shift = 1; return 0;
+        case ']':  *usage = 0x30; return 0;   case '}': *usage = 0x30; *shift = 1; return 0;
+        case '\\': *usage = 0x31; return 0;   case '|': *usage = 0x31; *shift = 1; return 0;
+        case ';':  *usage = 0x33; return 0;   case ':': *usage = 0x33; *shift = 1; return 0;
+        case '\'': *usage = 0x34; return 0;   case '"': *usage = 0x34; *shift = 1; return 0;
+        case '`':  *usage = 0x35; return 0;   case '~': *usage = 0x35; *shift = 1; return 0;
+        case ',':  *usage = 0x36; return 0;   case '<': *usage = 0x36; *shift = 1; return 0;
+        case '.':  *usage = 0x37; return 0;   case '>': *usage = 0x37; *shift = 1; return 0;
+        case '/':  *usage = 0x38; return 0;   case '?': *usage = 0x38; *shift = 1; return 0;
+        case '!': *usage = 0x1E; *shift = 1; return 0; // Shift+1
+        case '@': *usage = 0x1F; *shift = 1; return 0;
+        case '#': *usage = 0x20; *shift = 1; return 0;
+        case '$': *usage = 0x21; *shift = 1; return 0;
+        case '%': *usage = 0x22; *shift = 1; return 0;
+        case '^': *usage = 0x23; *shift = 1; return 0;
+        case '&': *usage = 0x24; *shift = 1; return 0;
+        case '*': *usage = 0x25; *shift = 1; return 0;
+        case '(': *usage = 0x26; *shift = 1; return 0;
+        case ')': *usage = 0x27; *shift = 1; return 0;
+    }
+    return -1;
+}
+
+static void dc_kbd(IOHIDEventSystemClientRef c, uint32_t usage, boolean_t down) {
+    IOHIDEventRef e = IOHIDEventCreateKeyboardEvent(kCFAllocatorDefault, dc_now_ns(),
+                                                    kHIDPage_Keyboard, usage, down, 0);
+    if (!e) return;
+    IOHIDEventSetSenderID(e, DC_HID_SENDER_ID);
+    IOHIDEventSystemClientDispatchEvent(c, e);
+    CFRelease(e);
+}
+
+// Gõ chuỗi UTF-8 (chỉ ASCII in được). Trả 0 nếu gõ hết; -2 nếu gặp ký tự không hỗ trợ
+// (vd. tiếng Việt có dấu) — KHÔNG giả lập; caller nên báo lỗi rõ.
+int dc_type_text(const char *utf8) {
+    if (!utf8) return -2;
+    IOHIDEventSystemClientRef c = dc_hid_client();
+    if (!c) return -1;
+    for (const unsigned char *p = (const unsigned char *)utf8; *p; p++) {
+        uint32_t usage = 0; int shift = 0;
+        if (ascii_to_hid(*p, &usage, &shift) != 0) return -2;
+        if (shift) dc_kbd(c, kHIDUsage_Kbd_LeftShift, 1);
+        dc_kbd(c, usage, 1);
+        usleep(8 * 1000);
+        dc_kbd(c, usage, 0);
+        if (shift) dc_kbd(c, kHIDUsage_Kbd_LeftShift, 0);
+        usleep(8 * 1000);
+    }
+    return 0;
+}
+
 // Phím cứng: trả 0 nếu gửi được, -2 nếu phím không hỗ trợ (KHÔNG giả lập).
 int dc_key(const char *name) {
     if (!name) return -2;
