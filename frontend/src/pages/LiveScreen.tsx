@@ -79,7 +79,7 @@ function SingleView({ device, streamOn, onBack }: { device: Device; streamOn: bo
   const { can } = useAuth();
   const toast = useToast();
   const [playing, setPlaying] = useState(true);
-  const hasLease = can('live_screen.control');
+  const canControl = can('live_screen.control');
   const [nonce, setNonce] = useState(0);
   // Prefer the low-latency MJPEG stream; fall back to snapshot polling if it fails.
   const [streamFailed, setStreamFailed] = useState(false);
@@ -88,7 +88,6 @@ function SingleView({ device, streamOn, onBack }: { device: Device; streamOn: bo
   const { url, error, loading } = useSnapshot(device.id, 900, playing && !mjpeg, nonce);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const down = useRef<{ x: number; y: number; t: number } | null>(null);
-  const canControl = can('live_screen.control');
   // Reset the stream/snapshot choice whenever the selected device changes.
   useEffect(() => { setStreamFailed(false); setStreamNonce((n) => n + 1); }, [device.id]);
 
@@ -100,7 +99,7 @@ function SingleView({ device, streamOn, onBack }: { device: Device; streamOn: bo
   };
 
   const onPointerDown = (e: RPointerEvent<HTMLImageElement>) => {
-    if (!hasLease || !imgRef.current) return;
+    if (!canControl || !imgRef.current) return;
     const p = toDeviceCoords(imgRef.current, e.clientX, e.clientY);
     down.current = { x: p.x, y: p.y, t: Date.now() };
   };
