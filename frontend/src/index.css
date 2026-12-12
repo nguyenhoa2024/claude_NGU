@@ -3,49 +3,65 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    color-scheme: light;
-  }
-  html.dark {
-    color-scheme: dark;
-  }
+  :root { color-scheme: light; }
+  html.dark { color-scheme: dark; }
+  html, body, #root { min-height: 100%; width: 100%; }
+  html { -webkit-text-size-adjust: 100%; }
   body {
     @apply bg-slate-50 text-slate-900 antialiased;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    margin: 0;
+    min-width: 320px;
+    overflow-x: hidden;
   }
-  html.dark body {
-    @apply bg-[#0B1220] text-slate-100;
-  }
-  * {
-    @apply border-slate-200;
-  }
-  html.dark * {
-    @apply border-slate-700/60;
-  }
-  :focus-visible {
-    @apply outline-2 outline-offset-2 outline-primary;
-  }
+  html.dark body { @apply bg-[#0B1220] text-slate-100; }
+  *, *::before, *::after { box-sizing: border-box; }
+  * { @apply border-slate-200; }
+  html.dark * { @apply border-slate-700/60; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-primary; }
+  button, input, select, textarea { font: inherit; }
+  button, a { -webkit-tap-highlight-color: transparent; }
+  img, video, canvas, svg { max-width: 100%; }
 }
 
 @layer components {
-  .surface {
-    @apply bg-white dark:bg-[#111827];
-  }
-  .surface-2 {
-    @apply bg-slate-50 dark:bg-[#0F172A];
-  }
-  .hairline {
-    @apply border-slate-200 dark:border-slate-700/60;
-  }
-  .muted {
-    @apply text-slate-500 dark:text-slate-400;
-  }
+  .surface { @apply bg-white dark:bg-[#111827]; }
+  .surface-2 { @apply bg-slate-50 dark:bg-[#0F172A]; }
+  .hairline { @apply border-slate-200 dark:border-slate-700/60; }
+  .muted { @apply text-slate-500 dark:text-slate-400; }
 }
 
-/* Thin scrollbars */
+/* Responsive safety net for dense admin pages and data tables. */
+#root { min-width: 0; }
+main, main > *, section, article, .min-w-0 { min-width: 0; }
+main { width: 100%; }
+table { max-width: 100%; }
+main table { display: block; width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+input, select, textarea { max-width: 100%; }
+pre, code { overflow-wrap: anywhere; }
+.recharts-responsive-container { min-width: 0 !important; max-width: 100%; }
+.safe-area-bottom { padding-bottom: env(safe-area-inset-bottom); }
+
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { @apply bg-slate-300 dark:bg-slate-600 rounded-full; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+@media (max-width: 1023px) {
+  body { overflow-x: hidden; }
+  main { padding-left: max(0.75rem, env(safe-area-inset-left)) !important; padding-right: max(0.75rem, env(safe-area-inset-right)) !important; }
+  main table { font-size: 0.8125rem; }
+  main th, main td { white-space: nowrap; }
+}
+
+@media (max-width: 640px) {
+  main { padding-top: 0.875rem !important; padding-bottom: calc(1rem + env(safe-area-inset-bottom)) !important; }
+  main h1 { font-size: 1.25rem; line-height: 1.75rem; }
+  main h2 { font-size: 1.0625rem; line-height: 1.5rem; }
+  main button, main [role="button"] { touch-action: manipulation; }
+  main input, main select, main textarea { min-height: 2.625rem; }
+  main .grid { min-width: 0; }
+  main .overflow-x-auto { max-width: 100%; -webkit-overflow-scrolling: touch; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

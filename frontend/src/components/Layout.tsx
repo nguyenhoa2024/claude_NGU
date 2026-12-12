@@ -3,7 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import {
   LayoutDashboard, Smartphone, MonitorSmartphone, KeyRound, Users, ShieldCheck,
-  Trash2, ScrollText, Settings, User, LogOut, Menu, X, Sun, Moon, Languages, Boxes, Package, KeySquare,
+  Trash2, ScrollText, Settings, LogOut, Menu, X, Sun, Moon, Languages, Boxes, Package, KeySquare,
 } from 'lucide-react';
 import { Logo } from './common';
 import { useAuth } from '../auth/AuthContext';
@@ -18,7 +18,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const { lang, setLang, t } = useI18n();
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
-
   const isCustomer = user?.role === 'customer';
 
   const adminNav: NavItem[] = [
@@ -35,49 +34,37 @@ export function AppLayout({ children }: { children: ReactNode }) {
     { to: '/logs', label: t('nav.logs'), icon: <ScrollText className="h-5 w-5" />, perm: 'logs.view_activity' },
     { to: '/settings', label: t('nav.settings'), icon: <Settings className="h-5 w-5" />, perm: 'settings.view' },
   ];
-
   const customerNav: NavItem[] = [
     { to: '/dashboard', label: t('nav.dashboard'), icon: <LayoutDashboard className="h-5 w-5" /> },
     { to: '/my-devices', label: t('nav.myDevices'), icon: <Smartphone className="h-5 w-5" />, perm: 'devices.view' },
     { to: '/accounts', label: t('nav.myAccounts'), icon: <KeyRound className="h-5 w-5" /> },
   ];
-
   const items = (isCustomer ? customerNav : adminNav).filter((i) => !i.perm || can(i.perm));
 
   const SidebarInner = (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between px-5 h-16 border-b hairline">
+    <div className="flex h-full min-h-0 flex-col safe-area-bottom">
+      <div className="flex h-16 shrink-0 items-center justify-between border-b hairline px-5">
         <Logo />
-        <button className="lg:hidden rounded-lg p-1.5 hover:bg-slate-100 dark:hover:bg-slate-700" onClick={() => setOpen(false)} aria-label="Close menu">
+        <button className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-700 lg:hidden" onClick={() => setOpen(false)} aria-label="Close menu">
           <X className="h-5 w-5" />
         </button>
       </div>
-      <div className="px-3 pt-4 pb-1 text-xs font-semibold uppercase tracking-wider muted">
+      <div className="px-3 pb-1 pt-4 text-xs font-semibold uppercase tracking-wider muted">
         {isCustomer ? t('nav.customerArea') : t('nav.adminArea')}
       </div>
-      <nav className="flex-1 overflow-y-auto px-3 pb-4 space-y-1">
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 pb-4">
         {items.map((i) => (
-          <NavLink
-            key={i.to}
-            to={i.to}
-            onClick={() => setOpen(false)}
-            className={({ isActive }) =>
-              clsx(
-                'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
-                isActive
-                  ? 'bg-primary-light text-primary-800 dark:bg-primary/15 dark:text-green-300'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60'
-              )
-            }
-          >
-            {i.icon}
-            {i.label}
+          <NavLink key={i.to} to={i.to} onClick={() => setOpen(false)} className={({ isActive }) => clsx(
+            'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+            isActive ? 'bg-primary-light text-primary-800 dark:bg-primary/15 dark:text-green-300' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700/60'
+          )}>
+            {i.icon}<span className="min-w-0 truncate">{i.label}</span>
           </NavLink>
         ))}
       </nav>
-      <div className="border-t hairline p-3">
-        <NavLink to="/profile" onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-700/60">
-          <div className="grid h-9 w-9 place-items-center rounded-full bg-primary text-white text-sm font-semibold">
+      <div className="shrink-0 border-t hairline p-3">
+        <NavLink to="/profile" onClick={() => setOpen(false)} className="flex min-w-0 items-center gap-3 rounded-lg px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-700/60">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-semibold text-white">
             {user?.displayName?.[0]?.toUpperCase() ?? user?.username?.[0]?.toUpperCase()}
           </div>
           <div className="min-w-0">
@@ -90,40 +77,35 @@ export function AppLayout({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className="min-h-screen">
-      {/* Desktop sidebar */}
-      <aside className="hidden lg:block fixed inset-y-0 left-0 w-64 surface border-r hairline z-30">{SidebarInner}</aside>
+    <div className="min-h-screen w-full min-w-0">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 surface border-r hairline lg:block">{SidebarInner}</aside>
 
-      {/* Mobile drawer */}
       {open && (
         <>
-          <div className="lg:hidden fixed inset-0 bg-slate-900/50 z-40" onClick={() => setOpen(false)} />
-          <aside className="lg:hidden fixed inset-y-0 left-0 w-72 surface border-r hairline z-50">{SidebarInner}</aside>
+          <button className="fixed inset-0 z-40 cursor-default bg-slate-950/50 backdrop-blur-[1px] lg:hidden" onClick={() => setOpen(false)} aria-label="Close navigation overlay" />
+          <aside className="fixed inset-y-0 left-0 z-50 w-[min(18rem,88vw)] surface border-r hairline shadow-2xl lg:hidden" role="dialog" aria-modal="true" aria-label={t('nav.adminArea')}>
+            {SidebarInner}
+          </aside>
         </>
       )}
 
-      <div className="lg:pl-64">
-        {/* Header */}
-        <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b hairline surface px-4 lg:px-6">
-          <button className="lg:hidden rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-700" onClick={() => setOpen(true)} aria-label="Open menu">
+      <div className="min-w-0 lg:pl-64">
+        <header className="sticky top-0 z-20 flex h-14 sm:h-16 items-center gap-1.5 sm:gap-3 border-b hairline surface px-2.5 sm:px-4 lg:px-6" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
+          <button className="shrink-0 rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-700 lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu">
             <Menu className="h-5 w-5" />
           </button>
-          <div className="flex-1" />
-          <button onClick={() => setLang(lang === 'vi' ? 'en' : 'vi')} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-700" aria-label="Toggle language">
-            <Languages className="h-4 w-4" /> {lang.toUpperCase()}
+          <div className="min-w-0 flex-1" />
+          <button onClick={() => setLang(lang === 'vi' ? 'en' : 'vi')} className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-2 text-xs sm:px-3 sm:text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-700" aria-label="Toggle language">
+            <Languages className="h-4 w-4" />{lang.toUpperCase()}
           </button>
-          <button onClick={toggle} className="rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-700" aria-label="Toggle theme">
+          <button onClick={toggle} className="shrink-0 rounded-lg p-2 hover:bg-slate-100 dark:hover:bg-slate-700" aria-label="Toggle theme">
             {theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
           </button>
-          <button
-            onClick={async () => { await logout(); nav('/login'); }}
-            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
-          >
-            <LogOut className="h-4 w-4" /> <span className="hidden sm:inline">{t('nav.logout')}</span>
+          <button onClick={async () => { await logout(); nav('/login'); }} className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-2 text-xs sm:px-3 sm:text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700">
+            <LogOut className="h-4 w-4" /><span className="hidden sm:inline">{t('nav.logout')}</span>
           </button>
         </header>
-
-        <main className="p-4 lg:p-6 max-w-[1400px] mx-auto">{children}</main>
+        <main className="mx-auto w-full min-w-0 max-w-[1400px] p-3 sm:p-4 lg:p-6">{children}</main>
       </div>
     </div>
   );
