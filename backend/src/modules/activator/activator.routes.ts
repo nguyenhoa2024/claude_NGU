@@ -168,6 +168,12 @@ router.post('/activate', activateLimiter, async (req: Request, res: Response, ne
         await recordEvent(req, { licenseId: lic.id, deviceBindingId, event: 'activate', result: 'denied', reason: 'replay', clientVersion });
         throw err.unprocessable('Replayed request', 'replay');
       }
+      // Re-binding a previously unbound device must re-check the limit — otherwise
+      // a device unbound to free a slot could re-activate and exceed max_activations.
+      if (act.status !== 'active' && (await activeBindings(lic.id)) >= lic.max_activations) {
+        await recordEvent(req, { licenseId: lic.id, deviceBindingId, event: 'activate', result: 'denied', reason: 'over_limit', clientVersion });
+        throw err.unprocessable('Activation limit reached for this license', 'over_limit');
+      }
       await query(
         `UPDATE license_activations
             SET status='active', activation_count=activation_count+1, last_nonce=$1,
