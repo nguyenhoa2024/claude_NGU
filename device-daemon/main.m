@@ -33,9 +33,13 @@ int dc_touch_tap(double x, double y);
 int dc_touch_swipe(double x1, double y1, double x2, double y2, int durationMs);
 int dc_key(const char *name);
 int dc_type_text(const char *utf8);
+// Cài đặt ở Activator.m (Mốc 5). Daemon chỉ phục vụ khi đang entitled.
+void dc_activator_start(void);
+int  dc_entitlement_ok(void);
+void dc_entitlement_status_json(char *out, size_t outsz);
 
 #define PORT 46960
-#define DC_VERSION "0.5.0"
+#define DC_VERSION "0.6.0"
 #define STREAM_MAX_WIDTH 480      // hạ phân giải để mượt (Mốc 3)
 #define STREAM_FRAME_US 66000     // ~15 fps
 
@@ -239,6 +243,8 @@ static void handle_client(int fd) {
 
     // ---- POST: điều khiển (tiêm HID, Mốc 4) ----
     if (strcmp(method, "POST") == 0) {
+        // Mốc 5: mọi điều khiển đều yêu cầu entitlement hợp lệ.
+        if (!dc_entitlement_ok()) { reply_err(fd, "403 Forbidden", "not_entitled"); return; }
         if (strcmp(path, "/tap") == 0) {
             double x, y;
             if (json_num(body, "x", &x) != 0 || json_num(body, "y", &y) != 0) { reply_err(fd, "400 Bad Request", "bad_body"); return; }
@@ -275,12 +281,21 @@ static void handle_client(int fd) {
         return;
     }
 
+    if (strcmp(path, "/status") == 0) {
+        char st[256];
+        dc_entitlement_status_json(st, sizeof st);
+        send_text(fd, "200 OK", "application/json", st);
+        return;
+    }
+
     if (strcmp(path, "/stream") == 0) {
+        if (!dc_entitlement_ok()) { reply_err(fd, "403 Forbidden", "not_entitled"); return; }
         stream_mjpeg(fd);
         return;
     }
 
     if (strcmp(path, "/snapshot") == 0) {
+        if (!dc_entitlement_ok()) { reply_err(fd, "403 Forbidden", "not_entitled"); return; }
         unsigned char *jpg = NULL;
         size_t jlen = 0;
         if (dc_capture_jpeg(&jpg, &jlen, 0) == 0 && jpg && jlen > 0) {
@@ -295,12 +310,15 @@ static void handle_client(int fd) {
     }
 
     send_text(fd, "200 OK", "application/json",
-        "{\"ok\":true,\"service\":\"devicecontrold\",\"stage\":\"milestone-4\","
-        "\"version\":\"" DC_VERSION "\",\"endpoints\":[\"/\",\"/snapshot\",\"/stream\",\"/tap\",\"/swipe\",\"/key\",\"/text\"]}");
+        "{\"ok\":true,\"service\":\"devicecontrold\",\"stage\":\"milestone-5\","
+        "\"version\":\"" DC_VERSION "\",\"endpoints\":[\"/\",\"/status\",\"/snapshot\",\"/stream\",\"/tap\",\"/swipe\",\"/key\",\"/text\"]}");
 }
 
 int main(void) {
     signal(SIGPIPE, SIG_IGN);
+
+    // Mốc 5: khởi động client Activator (lấy & làm mới entitlement ở thread nền).
+    dc_activator_start();
 
     int srv = socket(AF_INET, SOCK_STREAM, 0);
     if (srv < 0) { log_line("socket() failed"); return 1; }
@@ -319,7 +337,7 @@ int main(void) {
         return 1;
     }
     if (listen(srv, 16) < 0) { log_line("listen() failed"); return 1; }
-    log_line("listening on 0.0.0.0:46960 (milestone-4: /snapshot + /stream + tap/swipe/key/text)");
+    log_line("listening on 0.0.0.0:46960 (milestone-5: entitlement-gated snapshot/stream/tap/swipe/key/text)");
 
     for (;;) {
         int fd = accept(srv, NULL, NULL);

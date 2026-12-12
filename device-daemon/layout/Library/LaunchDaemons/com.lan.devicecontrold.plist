@@ -9,6 +9,16 @@
     <!-- Rootless path. Rootful: đổi thành /usr/libexec/devicecontrold -->
     <string>/var/jb/usr/libexec/devicecontrold</string>
   </array>
+  <!-- Mốc 5: cấu hình Activator. Điền LICENSE_KEY (admin cấp ở trang Activator) và
+       SERVER_URL trỏ tới sever hiện dùng. DC_DEVICE_ID để trống -> daemon tự sinh &
+       lưu UUID. Thiếu LICENSE_KEY -> daemon chạy nhưng KHÔNG entitled (mọi capture/
+       điều khiển trả 403 not_entitled). -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>DC_SERVER_URL</key><string>http://192.168.6.254:8000</string>
+    <key>DC_LICENSE_KEY</key><string></string>
+    <key>DC_DEVICE_ID</key><string></string>
+  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

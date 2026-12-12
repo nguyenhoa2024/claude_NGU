@@ -1,6 +1,6 @@
-# device-daemon — Mốc 1–4
+# device-daemon — Mốc 1–5
 
-Daemon LAN gốc trên iPhone jailbreak. Hiện đã tới **Mốc 4**:
+Daemon LAN gốc trên iPhone jailbreak. Hiện đã tới **Mốc 5**:
 - **Mốc 1:** chuỗi build `.deb` → cài → LaunchDaemon tự chạy → gọi `GET /` qua LAN.
 - **Mốc 2:** `GET /snapshot` → ảnh màn hình JPEG (capture qua `CARenderServerRenderDisplay` + IOSurface).
 - **Mốc 3:** `GET /stream` → luồng MJPEG (`multipart/x-mixed-replace`, ~15 fps, bề rộng tối đa 480px)
@@ -10,6 +10,11 @@ Daemon LAN gốc trên iPhone jailbreak. Hiện đã tới **Mốc 4**:
   (trễ ~ms, thay vì spawn 1 script Lua mỗi cú chạm như XXTouch). Toạ độ nhận theo **pixel gốc**, daemon
   tự chuẩn hoá về `[0,1]` cho digitizer. `/text` gõ qua HID keyboard (ASCII); ký tự không gõ được
   (vd. tiếng Việt có dấu) bị **từ chối rõ** (`unsupported_char`), không bỏ âm thầm.
+- **Mốc 5:** daemon tự lấy **entitlement** (token ngắn hạn ký **PS256**) từ sever Activator rồi
+  **xác minh chữ ký** bằng `SecKeyVerifySignature` (Security.framework). Chỉ khi đang entitled daemon mới
+  phục vụ `/snapshot` `/stream` `/tap` `/swipe` `/key` `/text`; không thì trả **403 `not_entitled`**.
+  `GET /` và `GET /status` luôn mở. Nhờ vậy thiết bị không có license hợp lệ không dùng được dù gọi
+  thẳng LAN. Vòng đời token tự làm mới qua `/validate`.
 
 Chi tiết kiến trúc & lý thuyết xem [`../docs/TIPA-BUILD-GUIDE.md`](../docs/TIPA-BUILD-GUIDE.md).
 
@@ -20,10 +25,11 @@ Chi tiết kiến trúc & lý thuyết xem [`../docs/TIPA-BUILD-GUIDE.md`](../do
 ## Thành phần
 | File | Vai trò |
 |---|---|
-| `main.m` | HTTP server socket thuần, cổng **46960**; route `GET /` + `/snapshot` + `/stream` + `POST /tap` `/swipe` `/key` `/text` |
+| `main.m` | HTTP server socket thuần, cổng **46960**; route `GET /` `/status` `/snapshot` `/stream` + `POST /tap` `/swipe` `/key` `/text` (gated) |
 | `Screen.m` | **Mốc 2:** chụp màn hình (`CARenderServerRenderDisplay` + IOSurface → JPEG via ImageIO) |
 | `Touch.m` | **Mốc 4:** tiêm chạm/vuốt/phím/chữ qua `IOHIDEventCreateDigitizerFingerEvent` / `...KeyboardEvent` + dispatch |
-| `Makefile` | Theos `tool` → biên dịch `main.m` + `Screen.m` + `Touch.m`, ký bằng `entitlements.plist`, đóng `.deb` |
+| `Activator.m` | **Mốc 5:** client Activator — lấy pubkey + activate/validate (NSURLSession), xác minh ENT PS256 (`SecKeyVerifySignature`) |
+| `Makefile` | Theos `tool` → biên dịch `main.m` + `Screen.m` + `Touch.m` + `Activator.m`, ký bằng `entitlements.plist`, đóng `.deb` |
 | `control` | Metadata gói (`com.lan.devicecontrold`) |
 | `entitlements.plist` | Quyền tối thiểu để chạy như system daemon |
 | `layout/.../com.lan.devicecontrold.plist` | LaunchDaemon: RunAtLoad + KeepAlive |
@@ -83,6 +89,26 @@ ssh root@<DEVICE_IP> 'dpkg -i /tmp/com.lan.devicecontrold_0.1.0_*.deb'
    đúng phiên bản và chỉnh `Touch.m`. **Không** coi 503 là "đã chạy".
 5. Toạ độ sai lệch: kiểm `dc_screen_size` (fallback 750×1334 cho iPhone 6s) có khớp máy đích không.
 
+## ✅ Tiêu chí hoàn thành Mốc 5 (entitlement / Activator)
+**Cấu hình** (sửa `EnvironmentVariables` trong LaunchDaemon plist rồi cài lại, hoặc đặt env):
+```
+DC_SERVER_URL = http://192.168.6.254:8000   # sever hiện dùng (cổng 8000)
+DC_LICENSE_KEY = TIPA-XXXXX-XXXXX-XXXXX-XXXXX # admin cấp ở trang Activator
+DC_DEVICE_ID  =                              # để trống -> daemon tự sinh & lưu UUID
+```
+1. **Chưa cấu hình license:** `curl http://<DEVICE_IP>:46960/status` → `{"entitled":false,...}`;
+   `/snapshot`, `/tap`… trả **403 `not_entitled`**. `GET /` vẫn `{"ok":true}`.
+2. **Đã cấp license hợp lệ:** sau ~vài giây `GET /status` → `{"entitled":true,"product":...,"secondsLeft":N>0}`;
+   `/snapshot`, `/stream`, điều khiển hoạt động. Log `[activator] entitled tới exp=...`.
+3. **Thu hồi license** ở trang Activator (hoặc để token hết hạn mà `/validate` fail) → trong 1 vòng làm mới
+   `/status` quay về `entitled:false` và điều khiển bị 403 trở lại.
+4. Chữ ký ENT dùng **PS256** — xác minh bằng `SecKeyVerifySignature` + `kSecKeyAlgorithmRSASignatureMessagePSSSHA256`
+   trên PEM public key (SPKI) lấy từ `/api/activator/pubkey`. Token giả/sửa claims → chữ ký sai → **không** entitled.
+
+> ✅ **Đã kiểm host (Node, đúng toán của daemon) với sever thật:** activate → ENT; verify PS256 PASS;
+> sai thiết bị bị từ chối; sửa claims → `bad_signature`; `/validate` làm mới verify PASS. (Dữ liệu test đã xoá.)
+> Phần `SecKeyVerifySignature` chạy trên iOS phải bạn xác minh lại trên máy thật (điền ma trận bên dưới).
+
 > ⚠️ **Ma trận năng lực (bắt buộc điền trước khi coi là "chạy"):**
 >
 > | Năng lực | API | iOS/JB đã test | Entitlement | Kết quả (ảnh/log) |
@@ -91,9 +117,11 @@ ssh root@<DEVICE_IP> 'dpkg -i /tmp/com.lan.devicecontrold_0.1.0_*.deb'
 > | Chạm/vuốt | `IOHIDEventCreateDigitizerFingerEvent` + dispatch | _(điền)_ | _(điền)_ | _(điền)_ |
 > | Phím cứng | `IOHIDEventCreateKeyboardEvent` (consumer page) | _(điền)_ | _(điền)_ | _(điền)_ |
 > | Nhập chữ | `IOHIDEventCreateKeyboardEvent` (keyboard page 0x07) | _(điền)_ | _(điền)_ | _(điền)_ |
+> | Verify ENT | `SecKeyVerifySignature` (PSS-SHA256, public API) | _(điền)_ | không cần | _(điền)_ |
 >
-> Mình (Claude) **không build/chạy được phần iOS ở server dự án**; routing HTTP (gồm POST tap/swipe/key)
-> đã host-compile + smoke-test bằng stub, còn capture + tiêm HID phải bạn xác minh trên máy thật.
+> Mình (Claude) **không build/chạy được phần iOS ở server dự án**; routing HTTP (gồm POST tap/swipe/key,
+> gate entitlement) đã host-compile + smoke-test bằng stub, và toán xác minh ENT đã kiểm bằng Node với sever
+> thật — còn capture + tiêm HID + `SecKeyVerifySignature` trên iOS phải bạn xác minh trên máy thật.
 
 ## Bật daemon trong app (backend)
 Backend có 2 adapter điều khiển; mặc định vẫn là **XXTouch** (đã xác minh). Sau khi daemon
@@ -107,6 +135,7 @@ script Lua của XXTouch. Nhập chữ chỉ hỗ trợ ASCII; ký tự có dấ
 
 ## Bảo mật
 - KHÔNG port-forward cổng 46960 ra Internet. Chỉ dùng trong LAN được phép (giống 46952 của XXTouch).
-- Mốc sau sẽ thêm xác thực (entitlement token từ Activator của dự án) trước khi bật capture/điều khiển.
+- **Mốc 5 đã bật xác thực:** capture/điều khiển bị khoá sau entitlement ký PS256 từ Activator — thiết bị
+  không có license hợp lệ trả `403 not_entitled`. Private key chỉ nằm ở sever; daemon chỉ giữ public key.
 - Mọi năng lực private-API ở Mốc 2–4 phải điền **ma trận năng lực** (TIPA-BUILD-GUIDE B.5) kèm bằng chứng
   trên đúng iOS/jailbreak đích; chưa xác minh thì tắt, không giả lập.

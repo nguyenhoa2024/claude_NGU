@@ -12,13 +12,14 @@ THEOS_PACKAGE_SCHEME = rootless
 include $(THEOS)/makefiles/common.mk
 
 TOOL_NAME = devicecontrold
-devicecontrold_FILES = main.m Screen.m Touch.m
+devicecontrold_FILES = main.m Screen.m Touch.m Activator.m
 devicecontrold_CFLAGS = -fobjc-arc
 devicecontrold_CODESIGN_FLAGS = -Sentitlements.plist
 devicecontrold_INSTALL_PATH = /usr/libexec
 # CARenderServerRenderDisplay sống trong QuartzCore (private). ImageIO để encode JPEG.
 # IOKit chứa IOHIDEvent* (tiêm chạm/phím — Mốc 4).
-devicecontrold_FRAMEWORKS = CoreGraphics ImageIO UIKit QuartzCore
+# Foundation (NSURLSession) + Security (SecKeyVerifySignature PS256) cho Activator — Mốc 5.
+devicecontrold_FRAMEWORKS = Foundation CoreGraphics ImageIO UIKit QuartzCore Security
 devicecontrold_PRIVATE_FRAMEWORKS = IOSurface IOKit
 
 include $(THEOS)/makefiles/tool.mk
