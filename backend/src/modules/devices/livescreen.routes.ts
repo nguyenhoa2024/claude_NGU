@@ -87,18 +87,11 @@ router.delete('/:id/lease', requirePermission('live_screen.control'), async (req
   } catch (e) { next(e); }
 });
 
-// ---------- Control (requires an active lease held by the caller) ----------
+// ---------- Control (permission + device assignment checked on every request) ----------
 async function target(req: Request): Promise<{ ip: string; port: number }> {
   await assertCanAccessDevice(req, req.params.id);
-  const lease = await query(
-    'SELECT 1 FROM device_leases WHERE device_id = $1 AND holder_user_id = $2 AND released_at IS NULL AND expires_at > now()',
-    [req.params.id, req.user!.id]
-  );
-  if (lease.rowCount === 0) throw err.conflict('You must hold the control lease first', 'no_lease');
   const { rows } = await query<any>('SELECT ip_lan, api_port FROM devices WHERE id = $1', [req.params.id]);
   if (!rows[0] || !rows[0].ip_lan) throw err.badRequest('Device has no LAN IP', 'no_ip');
-  // Renew lease on activity
-  await query('UPDATE device_leases SET expires_at = now() + interval \'10 minutes\' WHERE device_id = $1 AND holder_user_id = $2 AND released_at IS NULL', [req.params.id, req.user!.id]);
   return { ip: rows[0].ip_lan, port: rows[0].api_port ?? 46952 };
 }
 
