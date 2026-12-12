@@ -18,10 +18,10 @@ router.get('/', requirePermission('logs.view_activity'), async (req: Request, re
     if (category) { params.push(category); where.push(`category = $${params.length}`); }
     if (action) { params.push(`%${action}%`); where.push(`action ILIKE $${params.length}`); }
     if (result) { params.push(result); where.push(`result = $${params.length}`); }
-    // Audit-category logs require the stronger permission
+    // Sensitive categories (security + audit) require the stronger permission.
     const { hasPermission } = await import('../auth/permissions');
     if (!hasPermission(req.user!.role, 'logs.view_audit')) {
-      where.push(`category <> 'security'`);
+      where.push(`category NOT IN ('security','audit')`);
     }
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const countRes = await query<{ count: string }>(`SELECT count(*)::text AS count FROM audit_logs ${whereSql}`, params);

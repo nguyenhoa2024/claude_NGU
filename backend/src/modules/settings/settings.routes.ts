@@ -49,7 +49,8 @@ router.put('/', requirePermission('settings.update'), async (req: Request, res: 
 });
 
 // System status — honest: reports DB + adapter. No fabricated device telemetry.
-router.get('/system-status', requirePermission('settings.view'), async (_req, res, next) => {
+// Admin-only: server uptime/memory are operational details, not for customers.
+router.get('/system-status', requirePermission('system.monitor'), async (_req, res, next) => {
   try {
     let db = false;
     try { await query('SELECT 1'); db = true; } catch { db = false; }
