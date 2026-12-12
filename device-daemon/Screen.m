@@ -12,7 +12,7 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <ImageIO/ImageIO.h>
-#import <IOSurface/IOSurface.h>
+#import <IOSurface/IOSurfaceRef.h>  // C API (umbrella IOSurface.h không có trong SDK Theos)
 #import <UIKit/UIKit.h>
 #include <stdlib.h>
 #include <string.h>
