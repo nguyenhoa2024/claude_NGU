@@ -301,6 +301,12 @@ router.put('/:id/assignments', requirePermission('devices.assign'), async (req: 
     const dev = await query('SELECT 1 FROM devices WHERE id = $1', [req.params.id]);
     if (dev.rowCount === 0) throw err.notFound('Device not found');
     const target = new Set(parsed.data.userIds);
+    // Validate the target users exist before mutating — otherwise a stale/unknown
+    // id would hit the FK and surface as a 500 instead of a clear 400.
+    if (target.size > 0) {
+      const exist = await query<{ id: string }>('SELECT id FROM users WHERE id = ANY($1)', [[...target]]);
+      if (exist.rowCount !== target.size) throw err.badRequest('One or more users do not exist', 'unknown_user');
+    }
     const cur = await query<any>('SELECT user_id FROM device_assignments WHERE device_id = $1', [req.params.id]);
     const curSet = new Set(cur.rows.map((r) => r.user_id));
     const toAdd = [...target].filter((u) => !curSet.has(u));
